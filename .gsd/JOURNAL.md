@@ -1,0 +1,3 @@
+# JOURNAL.md
+
+> Session Log
