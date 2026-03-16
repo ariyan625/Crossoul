@@ -4,7 +4,7 @@
 > **Milestone**: v1.0 (MVP)
 
 ## Must-Haves (from SPEC)
-- [ ] Verified university domain signup/login.
+- [ ] Standard email/password signup/login (skipping verification for MVP).
 - [ ] Real-time "Thought Square" (Community Feed) with posts and reactions.
 - [ ] Recursive comment system with real-time streaming.
 - [ ] Pseudonymity toggle (Aliases) with high-integrity linked profiles.
@@ -14,7 +14,7 @@
 ## Phases
 
 ### Phase 1: Foundation & Identity
-**Status**: ⬜ Not Started
+**Status**: ✅ Completed
 **Objective**: Establish the core project structure, authentication, and user profile management.
 **Focus**:
 - Project architecture and environment setup.
@@ -22,14 +22,14 @@
 - `users` table and Profile/Alias management.
 - Initial Mobile-First Layout system.
 
-### Phase 2: The Thought Square (Feed & Social)
-**Status**: ⬜ Not Started
-**Objective**: Build the core social interaction engine.
+### Phase 2: The Reddit Replica (UI & Social)
+**Status**: ⬜ In Progress
+**Objective**: Build the core social interaction engine with a high-fidelity Reddit UI.
 **Focus**:
-- `campuses` and `memberships` logic.
-- `posts` CRUD with real-time feed updates.
-- `votes` (Resonance Engine) implementation.
-- `comments` (Recursive Threading) with real-time subscriptions.
+- **UI Shell**: Left Sidebar (Communities), Top Nav (Search/Profile), Main Feed.
+- **Thought Feed**: Unified Home feed and community-specific feeds.
+- **Discussion Engine**: YouTube-style nested comments (value 1 level deep).
+- **Core Loop**: "Connect" button and Connection management.
 
 ### Phase 3: Premium UI & Aesthetics
 **Status**: ⬜ Not Started

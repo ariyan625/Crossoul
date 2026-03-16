@@ -9,7 +9,7 @@ CROSSOULS is a mindful social platform designed to connect university students b
 1. **Digital Connection**: Enable secure, pseudonymous discussions within verified university campus circles using Aliases.
 2. **Social Capital**: Foster high-resonance interactions that build meaningful connections between students.
 3. **Physical Liquidity**: Seamlessly transition digital connections to physical meetups via "reserved circles" and discount coupons at partner cafes.
-4. **Platform Integrity**: Maintain high-integrity identities while allowing for verified pseudonymity and identity protection.
+4. **Social Connection**: Enable direct "Kindred Connections" between users to build persistent social networks.
 
 ## Non-Goals (Out of Scope for MVP)
 - Global/Non-University communities.
@@ -25,12 +25,13 @@ CROSSOULS is a mindful social platform designed to connect university students b
 ## Constraints
 - **Technical**: Must be built using React 19 + Vite (Frontend) and Supabase (Backend/BaaS).
 - **Security**: Must utilize PostgreSQL Row Level Security (RLS) for all data protection.
-- **Aesthetics**: Must maintain a "Premium/Mindful" aesthetic with complex Framer Motion animations.
+- **Aesthetics**: Full "Reddit-Replica" UI/UX shell with Sidebar navigation and feed-centric layout.
 - **Platform**: Must be deployable as high-quality apps for Play Store and App Store.
 
 ## Success Criteria
-- [ ] Users can sign up and verify their university domain.
-- [ ] Users can post and comment (with recursive threading) using their true identity or an alias.
+- [ ] Users can sign up and log in using email and password.
+- [ ] Users can browse a "Home" feed and specific circle feeds using a Reddit-style sidebar.
+- [ ] Users can post and comment with YouTube-style nested threading.
+- [ ] Users can "Connect" with others to build social capital.
 - [ ] Real-time updates for comments and feed interactions.
-- [ ] A functional "Social Liquidity" flow where a circle can be "reserved" at a partner cafe.
 - [ ] Successful deployment to mobile platforms (Android/iOS).
