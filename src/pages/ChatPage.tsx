@@ -1,83 +1,120 @@
 import React, { useState, useEffect } from 'react'
-import ChatSidebar from '../components/ChatSidebar'
-import ChatWindow from '../components/ChatWindow'
+import ChatSidebar from '../components/chat/ChatSidebar'
+import ChatWindow from '../components/chat/ChatWindow'
 import { motion, AnimatePresence } from 'framer-motion'
 import { MessageSquare } from 'lucide-react'
 
-interface ChatPageProps {
-  initialConversationId?: string
-}
-
-const ChatPage: React.FC<ChatPageProps> = ({ initialConversationId }) => {
+const ChatPage: React.FC<{ initialConversationId?: string }> = ({ initialConversationId }) => {
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(initialConversationId || null)
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
 
   useEffect(() => {
-    if (initialConversationId) {
-      setSelectedConversationId(initialConversationId)
-    }
+    const onResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    if (initialConversationId) setSelectedConversationId(initialConversationId)
   }, [initialConversationId])
 
-  useEffect(() => {
-    console.log("ChatPage - Selected Conversation:", selectedConversationId)
-  }, [selectedConversationId])
+  const handleSelectConversation = (id: string) => {
+    setSelectedConversationId(id)
+  }
+
+  const handleBack = () => {
+    setSelectedConversationId(null)
+  }
+
+  if (isMobile) {
+    return (
+      <div style={{ height: '100%', background: 'var(--bg)', overflow: 'hidden' }}>
+        <AnimatePresence mode="wait" initial={false}>
+          {selectedConversationId ? (
+            <motion.div
+              key={selectedConversationId}
+              initial={{ x: '100%', opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: '100%', opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
+              style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+            >
+              <ChatWindow conversationId={selectedConversationId} onBack={handleBack} />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="sidebar"
+              initial={{ x: '-100%', opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: '-100%', opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
+              style={{ height: '100%' }}
+            >
+              <ChatSidebar
+                onSelectConversation={handleSelectConversation}
+                activeConversationId={selectedConversationId || undefined}
+                fullWidth
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    )
+  }
 
   return (
     <div style={{
-      display: 'flex',
-      height: '100%',
-      background: 'white',
-      borderRadius: '32px',
+      display: 'flex', height: '100%',
+      background: 'var(--bg-1)',
+      borderRadius: 'var(--r-xl)',
       overflow: 'hidden',
-      border: '1px solid #edeff1',
-      boxShadow: '0 8px 32px rgba(0,0,0,0.05)'
+      border: '1px solid var(--sep-2)',
     }}>
-      <ChatSidebar 
-        onSelectConversation={setSelectedConversationId} 
+      <ChatSidebar
+        onSelectConversation={handleSelectConversation}
         activeConversationId={selectedConversationId || undefined}
       />
-      
+
       <div style={{ flex: 1, position: 'relative', height: '100%', overflow: 'hidden' }}>
         <AnimatePresence mode="wait">
           {selectedConversationId ? (
             <motion.div
               key={selectedConversationId}
-              initial={{ opacity: 0, x: 20 }}
+              initial={{ opacity: 0, x: 12 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              style={{ height: '100%' }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+              style={{ height: '100%', display: 'flex' }}
             >
               <ChatWindow conversationId={selectedConversationId} />
             </motion.div>
           ) : (
-            <div style={{ 
-              height: '100%', 
-              display: 'flex', 
-              flexDirection: 'column',
-              alignItems: 'center', 
-              justifyContent: 'center',
-              background: '#f6f7f8',
-              padding: '2rem',
-              textAlign: 'center'
-            }}>
-              <div style={{ 
-                width: '80px', 
-                height: '80px', 
-                borderRadius: '50%', 
-                background: 'white', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center', 
-                marginBottom: '2rem',
-                color: 'var(--kindred-purple)',
-                boxShadow: '0 10px 30px rgba(0,0,0,0.05)'
+            <motion.div
+              key="empty"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              style={{
+                height: '100%', display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'center',
+                background: 'var(--bg)', padding: '2rem', textAlign: 'center',
+              }}
+            >
+              <div style={{
+                width: 56, height: 56, borderRadius: 'var(--r-xl)',
+                background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                marginBottom: '1.25rem', color: 'var(--text-3)',
               }}>
-                <MessageSquare size={40} />
+                <MessageSquare size={24} strokeWidth={2} />
               </div>
-              <h3 style={{ fontSize: '1.5rem', fontWeight: '900', letterSpacing: '-1px', marginBottom: '0.5rem' }}>Your Kindred Frequency</h3>
-              <p style={{ color: '#878a8c', maxWidth: '300px', lineHeight: '1.6', fontWeight: '600' }}>
-                Select a connection to start a real-time resonance. Digital-physical bridges start here.
+              <h3 style={{ fontSize: '1rem', fontWeight: '600', letterSpacing: 'var(--tracking-tight)', marginBottom: '0.4rem', color: 'var(--text-1)' }}>
+                Select a conversation
+              </h3>
+              <p style={{ color: 'var(--text-3)', maxWidth: 260, lineHeight: '1.6', fontSize: '0.85rem', fontWeight: '400' }}>
+                Choose a conversation from the left to start messaging.
               </p>
-            </div>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>

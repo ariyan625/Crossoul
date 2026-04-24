@@ -2,10 +2,12 @@ import React, { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { motion, AnimatePresence } from 'framer-motion'
+import { User, LogOut } from 'lucide-react'
 
 const AuthTest: React.FC = () => {
   const { user, profile, loading } = useAuth()
   const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [isRegistering, setIsRegistering] = useState(false)
   const [message, setMessage] = useState('')
@@ -15,25 +17,34 @@ const AuthTest: React.FC = () => {
     e.preventDefault()
     setMessage('')
     setAuthLoading(true)
-
     try {
       if (isRegistering) {
         const { error } = await supabase.auth.signUp({
-          email,
-          password,
+          email, password,
+          options: { data: { username } }
         })
         if (error) throw error
-        setMessage('Registration successful! You should be logged in.')
+        setMessage('success:Registration successful! You are now signed in.')
       } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        })
+        const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
-        setMessage('Login successful!')
+        setMessage('success:Welcome back.')
       }
     } catch (err: any) {
-      setMessage(`Error: ${err.message}`)
+      const msg: string = err.message ?? ''
+      if (msg.includes('Invalid login credentials')) {
+        setMessage('error:Incorrect email or password.')
+      } else if (msg.includes('Email not confirmed')) {
+        setMessage('error:Please confirm your email before signing in.')
+      } else if (msg.includes('User already registered')) {
+        setMessage('error:An account with this email already exists.')
+      } else if (msg.includes('Password')) {
+        setMessage('error:' + msg)
+      } else if (msg.includes('Database error')) {
+        setMessage('error:Server error — ' + msg)
+      } else {
+        setMessage('error:' + msg)
+      }
     } finally {
       setAuthLoading(false)
     }
@@ -41,143 +52,147 @@ const AuthTest: React.FC = () => {
 
   if (loading) return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}>
-      <div className="loading-spinner"></div>
+      <div className="loading-spinner" />
     </div>
   )
 
+  const inputStyle: React.CSSProperties = {
+    width: '100%', padding: '0.85rem 1rem',
+    borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)',
+    background: 'var(--bg-2)', color: 'var(--text-1)',
+    fontSize: '0.95rem', outline: 'none',
+    fontFamily: 'var(--font)', letterSpacing: 'var(--tracking)',
+    transition: 'border-color var(--t-fast)',
+  }
+
   return (
-    <div style={{ 
-      padding: '2rem', 
-      maxWidth: '400px', 
-      margin: '2rem auto',
-      background: 'rgba(255, 255, 255, 0.8)',
-      backdropFilter: 'blur(10px)',
-      borderRadius: '24px',
-      boxShadow: '0 8px 32px rgba(0,0,0,0.05)',
-      border: '1px solid rgba(255,255,255,0.3)'
+    <div style={{
+      background: 'var(--glass-modal)',
+      backdropFilter: 'blur(30px) saturate(180%)',
+      WebkitBackdropFilter: 'blur(30px) saturate(180%)',
+      border: '1px solid var(--glass-border)',
+      borderRadius: 'var(--r-xl)', padding: '2rem',
     }}>
-      <h2 style={{ 
-        textAlign: 'center', 
-        marginBottom: '2rem',
-        fontSize: '1.8rem',
-        background: 'linear-gradient(135deg, var(--kindred-purple), var(--muted-blue))',
-        WebkitBackgroundClip: 'text',
-        WebkitTextFillColor: 'transparent',
-        fontWeight: '700'
-      }}>
-        {user ? 'Profile Settings' : (isRegistering ? 'Join the Circle' : 'Welcome Back')}
-      </h2>
+
+      {/* Header */}
+      <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
+        <h1 style={{
+          fontSize: '1.5rem', fontWeight: '700',
+          letterSpacing: 'var(--tracking-tighter)',
+          color: 'var(--text-1)', marginBottom: '0.35rem'
+        }}>
+          CROSSOULS
+        </h1>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-2)', fontWeight: '400' }}>
+          {user ? 'Your Account' : isRegistering ? 'Create your account' : 'Sign in to continue'}
+        </p>
+      </div>
 
       {user ? (
-        <motion.div 
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
-        >
-          <div style={{ padding: '1rem', background: '#f8f9fa', borderRadius: '16px' }}>
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Account</p>
-            <p style={{ fontWeight: '600' }}>{user.email}</p>
-          </div>
-          
-          <div style={{ padding: '1rem', background: '#f8f9fa', borderRadius: '16px' }}>
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Alias</p>
-            <p style={{ fontWeight: '600' }}>{profile?.alias_name || 'Calculating resonance...'}</p>
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          {/* Avatar */}
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.5rem' }}>
+            <div style={{
+              width: 64, height: 64, borderRadius: 'var(--r-pill)',
+              background: 'var(--bg-3)', border: '1px solid var(--sep-2)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: 'var(--text-2)'
+            }}>
+              <User size={28} strokeWidth={2} />
+            </div>
           </div>
 
-          <button 
+          <InfoRow label="Account" value={user.email ?? ''} />
+          <InfoRow label="Alias" value={profile?.alias_name || '—'} />
+
+          <button
             onClick={() => supabase.auth.signOut()}
             style={{
-              marginTop: '1rem',
-              padding: '1rem',
-              background: '#fff',
-              border: '1px solid #eee',
-              borderRadius: '16px',
-              color: '#ff4444',
-              cursor: 'pointer',
-              fontWeight: '600',
-              transition: 'all 0.2s'
+              marginTop: '0.75rem', padding: '0.85rem 1rem',
+              background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+              borderRadius: 'var(--r-lg)', color: 'var(--red)',
+              cursor: 'pointer', fontFamily: 'var(--font)',
+              fontWeight: '500', fontSize: '0.9rem',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
+              transition: 'background var(--t-fast)',
             }}
+            onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
+            onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-2)'}
           >
-            Sign Out
+            <LogOut size={16} strokeWidth={2} /> Sign Out
           </button>
         </motion.div>
       ) : (
-        <form onSubmit={handleAuth} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <input 
-            type="email" 
-            placeholder="Email address" 
-            value={email} 
-            onChange={(e) => setEmail(e.target.value)} 
-            required
-            style={{ 
-              padding: '1rem', 
-              borderRadius: '12px', 
-              border: '1px solid #eee',
-              outline: 'none',
-              fontSize: '1rem'
-            }}
+        <form onSubmit={handleAuth} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <input
+            type="email" placeholder="Email address"
+            value={email} onChange={(e) => setEmail(e.target.value)} required
+            style={inputStyle}
+            onFocus={e => e.target.style.borderColor = 'var(--sep)'}
+            onBlur={e => e.target.style.borderColor = 'var(--sep-2)'}
           />
-          <input 
-            type="password" 
-            placeholder="Password" 
-            value={password} 
-            onChange={(e) => setPassword(e.target.value)} 
-            required
-            style={{ 
-              padding: '1rem', 
-              borderRadius: '12px', 
-              border: '1px solid #eee',
-              outline: 'none',
-              fontSize: '1rem'
-            }}
+          {isRegistering && (
+            <input
+              type="text" placeholder="Username"
+              value={username} onChange={(e) => setUsername(e.target.value)} required
+              style={inputStyle}
+              onFocus={e => e.target.style.borderColor = 'var(--sep)'}
+              onBlur={e => e.target.style.borderColor = 'var(--sep-2)'}
+            />
+          )}
+          <input
+            type="password" placeholder="Password"
+            value={password} onChange={(e) => setPassword(e.target.value)} required
+            style={inputStyle}
+            onFocus={e => e.target.style.borderColor = 'var(--sep)'}
+            onBlur={e => e.target.style.borderColor = 'var(--sep-2)'}
           />
-          
-          <button 
-            type="submit" 
-            disabled={authLoading}
-            style={{ 
-              padding: '1rem', 
-              borderRadius: '12px', 
-              border: 'none',
-              background: 'var(--kindred-gradient)',
-              color: 'white',
-              fontSize: '1rem',
-              fontWeight: '600',
-              cursor: 'pointer',
-              opacity: authLoading ? 0.7 : 1,
-              transition: 'transform 0.2s'
+
+          <button
+            type="submit" disabled={authLoading}
+            style={{
+              padding: '0.9rem 1rem',
+              background: authLoading ? 'var(--bg-3)' : 'var(--accent)',
+              color: authLoading ? 'var(--text-3)' : 'var(--accent-fg)',
+              border: 'none', borderRadius: 'var(--r-lg)',
+              fontSize: '0.95rem', fontWeight: '600', cursor: authLoading ? 'default' : 'pointer',
+              fontFamily: 'var(--font)', letterSpacing: 'var(--tracking)',
+              transition: 'opacity var(--t-fast)', marginTop: '0.25rem',
             }}
           >
-            {authLoading ? 'Processing...' : (isRegistering ? 'Create Account' : 'Sign In')}
+            {authLoading ? 'Processing…' : isRegistering ? 'Create Account' : 'Sign In'}
           </button>
 
-          <p 
-            onClick={() => setIsRegistering(!isRegistering)}
-            style={{ 
-              textAlign: 'center', 
-              fontSize: '0.9rem', 
-              color: 'var(--muted-blue)', 
-              cursor: 'pointer',
-              marginTop: '0.5rem'
+          <button
+            type="button"
+            onClick={() => { setIsRegistering(v => !v); setMessage('') }}
+            style={{
+              background: 'none', border: 'none', cursor: 'pointer',
+              color: 'var(--text-2)', fontSize: '0.85rem',
+              fontFamily: 'var(--font)', letterSpacing: 'var(--tracking)',
+              padding: '0.4rem', textAlign: 'center',
+              transition: 'color var(--t-fast)',
             }}
+            onMouseEnter={e => e.currentTarget.style.color = 'var(--text-1)'}
+            onMouseLeave={e => e.currentTarget.style.color = 'var(--text-2)'}
           >
-            {isRegistering ? 'Already in the circle? Sign in' : 'New here? Create an account'}
-          </p>
+            {isRegistering ? 'Already have an account? Sign in' : 'No account? Create one'}
+          </button>
 
           <AnimatePresence>
             {message && (
-              <motion.p 
+              <motion.p
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
-                style={{ 
-                  fontSize: '0.85rem', 
-                  color: message.startsWith('Error') ? '#ff4444' : '#00c851',
-                  textAlign: 'center',
-                  marginTop: '1rem'
+                style={{
+                  fontSize: '0.82rem',
+                  color: message.startsWith('success:') ? 'var(--green)' : 'var(--red)',
+                  textAlign: 'center', padding: '0.25rem 0',
+                  fontWeight: '500',
                 }}
               >
-                {message}
+                {message.replace(/^(success:|error:)/, '')}
               </motion.p>
             )}
           </AnimatePresence>
@@ -186,5 +201,12 @@ const AuthTest: React.FC = () => {
     </div>
   )
 }
+
+const InfoRow = ({ label, value }: { label: string; value: string }) => (
+  <div style={{ padding: '0.85rem 1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)' }}>
+    <p style={{ fontSize: '0.72rem', color: 'var(--text-3)', marginBottom: '0.2rem', fontWeight: '500', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</p>
+    <p style={{ fontWeight: '500', color: 'var(--text-1)', fontSize: '0.9rem' }}>{value}</p>
+  </div>
+)
 
 export default AuthTest
