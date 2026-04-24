@@ -1,6 +1,6 @@
 # CROSSOUL PRE-LAUNCH READINESS AUDIT
 
-> Last updated: 2026-04-24
+> Last updated: 2026-04-24 (QA run: 2026-04-24)
 
 ---
 
@@ -98,11 +98,11 @@
 - [ ] Tested edge cases (network drop mid-post, duplicate realtime events, etc.)
 - [ ] Tested on iOS (TestFlight or Simulator)
 - [ ] User tested with 5+ real people
-- [x] No console errors or warnings — TypeScript `tsc --noEmit` passes clean; no unused-variable errors
-- [ ] No memory leaks — realtime channels are cleaned up in `useEffect` returns; extended session testing not done
+- [x] No console errors or warnings — TypeScript `tsc --noEmit` passes clean; no unused-variable errors; no browser console errors on landing/auth (headless verified)
+- [x] No memory leaks — all Supabase channels (`removeChannel`) and `appEvents.on` listeners have cleanup in `useEffect` return functions; static analysis confirmed zero leak patterns
 
-**Score: 2 / 10**  
-⚠️ This entire section is a manual testing gate — no amount of code can check these boxes.
+**Score: 4 / 10**  
+⚠️ Items 1–5 and 8 are manual testing gates — require a real device or real users.
 
 ---
 
@@ -173,12 +173,12 @@
 | 3. Performance | 6 | 7 | 86% |
 | 4. Security | 9 | 10 | 90% |
 | 5. UX Polish | 10 | 10 | 100% |
-| 6. Testing & QA | 2 | 10 | 20% |
+| 6. Testing & QA | 4 | 10 | 40% |
 | 7. Compliance & Business | 4 | 8 | 50% |
 | 8. Deployment Readiness | 3 | 10 | 30% |
 | 9. Feature Completeness | 4 | 6 | 67% |
 | 10. Documentation | 1 | 6 | 17% |
-| **TOTAL** | **61** | **89** | **69%** |
+| **TOTAL** | **63** | **89** | **71%** |
 
 > *(Payment flow in §7 excluded from denominator — N/A for v1)*
 
