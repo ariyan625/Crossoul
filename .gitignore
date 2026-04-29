@@ -12,6 +12,21 @@ dist
 dist-ssr
 *.local
 
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+supabase/.env
+supabase/.env.*
+
+# Firebase service account keys (server credentials)
+**/firebase-adminsdk*.json
+**/serviceAccount*.json
+
+# Temp directories
+temp_repos/
+supabase/.temp/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

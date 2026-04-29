@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">CROSSOULS</string>
     <string name="title_activity_main">CROSSOULS</string>
-    <string name="package_name">com.crossouls.app</string>
-    <string name="custom_url_scheme">com.crossouls.app</string>
+    <string name="package_name">com.company.crossoul1</string>
+    <string name="custom_url_scheme">com.company.crossoul1</string>
 </resources>

@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "com.crossouls.app"
+    namespace "com.company.crossoul1"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.crossouls.app"
+        applicationId "com.company.crossoul1"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

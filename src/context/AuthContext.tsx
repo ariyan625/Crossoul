@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { registerPushNotifications, unregisterPushToken } from '../lib/pushNotifications'
 
 export interface Profile {
   id: string
   username: string
   avatar_url?: string
+  cover_url?: string
   full_name?: string
   website?: string
   updated_at?: string
@@ -43,19 +45,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(session?.user ?? null)
       if (session?.user) {
         fetchProfile(session.user.id)
+        registerPushNotifications(session.user.id).catch(() => {})
       } else {
         setLoading(false)
       }
     })
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       setSession(session)
       setUser(session?.user ?? null)
       if (session?.user) {
         fetchProfile(session.user.id)
+        if (event === 'SIGNED_IN') {
+          registerPushNotifications(session.user.id).catch(() => {})
+        }
       } else {
         setProfile(null)
         setLoading(false)
+        if (event === 'SIGNED_OUT') {
+          unregisterPushToken().catch(() => {})
+        }
       }
     })
 

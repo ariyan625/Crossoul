@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { MessageSquare, Share2, UserPlus, Shield, MoreHorizontal, Globe, User, RefreshCw, WifiOff, Feather } from 'lucide-react'
+import { MessageSquare, Share2, UserPlus, Shield, MoreHorizontal, Globe, User, RefreshCw, WifiOff, Feather, Heart } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useScrollMemory } from '../../hooks/useScrollMemory'
 import { appEvents } from '../../events'
 import { getCached, setCached } from '../../hooks/useCache'
+import { useToast } from '../shared/Toast'
+import { buildShareUrl } from '../../lib/deepLink'
 import CommentSection from './CommentSection'
 import PullToRefresh from '../shared/PullToRefresh'
 
@@ -26,6 +28,7 @@ const TIMEOUT_MS = 7000
 
 const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
   const { user } = useAuth()
+  const { showToast } = useToast()
   const CACHE_KEY = `posts:${campusId}`
   const [posts, setPosts] = useState<Post[]>(() => getCached<Post[]>(CACHE_KEY) ?? [])
   const [loading, setLoading] = useState(() => getCached<Post[]>(CACHE_KEY) === null)
@@ -33,6 +36,8 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
   const [error, setError] = useState<string | null>(null)
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({})
   const [connections, setConnections] = useState<{ id: string; status: string }[]>([])
+  // likes: postId → { count, liked }
+  const [likes, setLikes] = useState<Record<string, { count: number; liked: boolean }>>({})
   const { ref: scrollRef, save: saveScroll, restore: restoreScroll } = useScrollMemory(`posts:${campusId}`)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const isGlobal = !campusId || campusId === 'global'
@@ -88,6 +93,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
     } else if (data) {
       setPosts(data as any[])
       setCached(CACHE_KEY, data)
+      if (user) fetchLikesForPosts(data.map((p: any) => p.id))
     }
     setLoading(false)
   }
@@ -141,6 +147,54 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
     }
   }
 
+  const fetchLikesForPosts = async (postIds: string[]) => {
+    if (!postIds.length || !user) return
+    const { data: counts } = await supabase
+      .from('post_likes').select('post_id')
+      .in('post_id', postIds)
+    const { data: myLikes } = await supabase
+      .from('post_likes').select('post_id')
+      .in('post_id', postIds).eq('user_id', user.id)
+    if (!counts) return
+    const countMap: Record<string, number> = {}
+    const likedSet = new Set((myLikes ?? []).map((r: any) => r.post_id))
+    counts.forEach((r: any) => { countMap[r.post_id] = (countMap[r.post_id] ?? 0) + 1 })
+    setLikes(prev => {
+      const next = { ...prev }
+      postIds.forEach(id => {
+        next[id] = { count: countMap[id] ?? 0, liked: likedSet.has(id) }
+      })
+      return next
+    })
+  }
+
+  const handleLike = async (postId: string) => {
+    if (!user) return
+    const current = likes[postId] ?? { count: 0, liked: false }
+    // Optimistic update
+    setLikes(prev => ({ ...prev, [postId]: { count: current.liked ? current.count - 1 : current.count + 1, liked: !current.liked } }))
+    if (current.liked) {
+      await supabase.from('post_likes').delete().eq('post_id', postId).eq('user_id', user.id)
+    } else {
+      const { error } = await supabase.from('post_likes').insert({ post_id: postId, user_id: user.id })
+      if (error) setLikes(prev => ({ ...prev, [postId]: current }))
+    }
+  }
+
+  const handleShare = async (postId: string) => {
+    const url = buildShareUrl('communal', postId)
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Check this out on Crossoul', url })
+      } else {
+        await navigator.clipboard.writeText(url)
+        showToast('Link copied')
+      }
+    } catch {
+      try { await navigator.clipboard.writeText(url); showToast('Link copied') } catch { /* denied */ }
+    }
+  }
+
   if (loading) return (
     <div>
       {timedOut && (
@@ -185,7 +239,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
 
   return (
     <PullToRefresh onRefresh={fetchPosts}>
-      <div ref={scrollRef} onScroll={saveScroll} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+      <div ref={scrollRef} onScroll={saveScroll} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dial-gap, 0.75rem)' }}>
         <AnimatePresence initial={false}>
           {posts.map((post) => {
             const conn = connections.find(c => c.id === post.user_id)
@@ -196,22 +250,30 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
             return (
               <motion.article
                 key={post.id}
+                className="card post-card"
+                data-own-post={isOwnPost ? '1' : undefined}
                 initial={{ opacity: 0, y: post._optimistic ? -8 : 8 }}
                 animate={{ opacity: post._optimistic ? 0.65 : 1, y: 0 }}
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
                 style={{
-                  background: 'var(--bg-2)', borderRadius: 'var(--r-lg)',
-                  border: `1px solid ${post._optimistic ? 'var(--sep)' : 'var(--sep-2)'}`,
-                  padding: '1.25rem', display: 'flex', flexDirection: 'column',
+                  border: post._optimistic ? '1px solid var(--sep)' : undefined,
+                  padding: 'var(--dial-pad, 1.25rem 1.375rem)',
+                  borderRadius: 'var(--dial-r, var(--r-xl))',
+                  fontWeight: 'var(--dial-fw, 500)' as any,
+                  letterSpacing: 'var(--dial-track, var(--tracking))',
+                  display: 'flex', flexDirection: 'column',
+                  willChange: 'transform',
                 }}
               >
                 {/* Header */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.875rem' }}>
                   <div style={{
-                    width: 34, height: 34, borderRadius: 'var(--r-sm)',
+                    width: 40, height: 40,
+                    borderRadius: post.is_anonymous ? 'var(--r-sm)' : '50%',
                     background: 'var(--bg-3)', flexShrink: 0,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    border: '1px solid var(--sep-2)',
                   }}>
                     {post.is_anonymous
                       ? <Shield size={16} strokeWidth={2} color="var(--text-3)" />
@@ -288,17 +350,23 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
                 {post.media_url && (
                   <div style={{ borderRadius: 'var(--r-lg)', overflow: 'hidden', border: '1px solid var(--sep-2)', marginBottom: '1rem' }}>
                     {post.media_type === 'image'
-                      ? <img src={post.media_url} style={{ width: '100%', display: 'block' }} alt="" loading="lazy" />
-                      : <video src={post.media_url} controls style={{ width: '100%', display: 'block' }} />}
+                      ? <img src={post.media_url} style={{ width: '100%', display: 'block' }} alt="Post image" loading="lazy" />
+                      : <video src={post.media_url} controls playsInline style={{ width: '100%', display: 'block' }} />}
                   </div>
                 )}
 
                 {/* Actions */}
                 {!post._optimistic && (
                   <>
-                    <div style={{ display: 'flex', gap: '0.5rem', borderTop: '1px solid var(--sep-2)', paddingTop: '0.75rem' }}>
+                    <div style={{ display: 'flex', gap: '0.5rem', borderTop: '1px solid var(--sep-2)', paddingTop: '0.75rem', flexWrap: 'wrap' }}>
                       <PostAction icon={<MessageSquare size={15} strokeWidth={2} />} label="Comment" active={expandedComments[post.id]} onClick={() => setExpandedComments(p => ({ ...p, [post.id]: !p[post.id] }))} />
-                      <PostAction icon={<Share2 size={15} strokeWidth={2} />} label="Share" onClick={() => {}} />
+                      <PostAction
+                        icon={<Heart size={15} strokeWidth={2} fill={likes[post.id]?.liked ? 'currentColor' : 'none'} />}
+                        label={String(likes[post.id]?.count ?? 0)}
+                        active={!!likes[post.id]?.liked}
+                        onClick={() => handleLike(post.id)}
+                      />
+                      <PostAction icon={<Share2 size={15} strokeWidth={2} />} label="Share" onClick={() => handleShare(post.id)} />
                     </div>
                     <AnimatePresence>
                       {expandedComments[post.id] && (
@@ -343,20 +411,24 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
 
 const SkeletonPost = () => (
   <div style={{
-    background: 'var(--bg-2)', borderRadius: 'var(--r-lg)',
-    border: '1px solid var(--sep-2)', padding: '1.25rem',
+    background: 'var(--bg-2)', borderRadius: 'var(--r-xl)',
+    border: '1px solid var(--sep-2)', padding: '1.25rem 1.375rem',
   }}>
-    <style>{`@keyframes shimmer{0%{opacity:.4}50%{opacity:.7}100%{opacity:.4}}`}</style>
     <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.875rem' }}>
-      <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--bg-3)', animation: 'shimmer 1.4s ease-in-out infinite' }} />
+      <div className="shimmer" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
       <div style={{ flex: 1 }}>
-        <div style={{ height: 12, width: '35%', background: 'var(--bg-3)', borderRadius: 6, marginBottom: 6, animation: 'shimmer 1.4s ease-in-out infinite' }} />
-        <div style={{ height: 10, width: '20%', background: 'var(--bg-3)', borderRadius: 6, animation: 'shimmer 1.4s ease-in-out infinite 0.1s' }} />
+        <div className="shimmer" style={{ height: 12, width: '38%', borderRadius: 6, marginBottom: 8 }} />
+        <div className="shimmer" style={{ height: 10, width: '22%', borderRadius: 6 }} />
       </div>
     </div>
-    <div style={{ height: 12, background: 'var(--bg-3)', borderRadius: 6, marginBottom: 8, animation: 'shimmer 1.4s ease-in-out infinite 0.05s' }} />
-    <div style={{ height: 12, background: 'var(--bg-3)', borderRadius: 6, marginBottom: 8, width: '80%', animation: 'shimmer 1.4s ease-in-out infinite 0.1s' }} />
-    <div style={{ height: 12, background: 'var(--bg-3)', borderRadius: 6, width: '60%', animation: 'shimmer 1.4s ease-in-out infinite 0.15s' }} />
+    <div className="shimmer" style={{ height: 13, borderRadius: 6, marginBottom: 8 }} />
+    <div className="shimmer" style={{ height: 13, borderRadius: 6, marginBottom: 8, width: '82%' }} />
+    <div className="shimmer" style={{ height: 13, borderRadius: 6, width: '62%', marginBottom: '1.25rem' }} />
+    <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <div className="shimmer" style={{ height: 36, width: 68, borderRadius: 'var(--r-pill)' }} />
+      <div className="shimmer" style={{ height: 36, width: 60, borderRadius: 'var(--r-pill)' }} />
+      <div className="shimmer" style={{ height: 36, width: 56, borderRadius: 'var(--r-pill)', marginLeft: 'auto' }} />
+    </div>
   </div>
 )
 
@@ -365,7 +437,7 @@ const PostAction: React.FC<{ icon: any; label: string; onClick: () => void; acti
     onClick={e => { e.stopPropagation(); onClick() }}
     style={{
       display: 'flex', alignItems: 'center', gap: '0.4rem',
-      padding: '0.45rem 0.85rem', borderRadius: 'var(--r-sm)', border: 'none',
+      padding: '0.45rem 0.875rem', borderRadius: 'var(--r-pill)', border: 'none',
       background: active ? 'var(--accent-3)' : 'var(--bg-3)',
       color: active ? 'var(--text-1)' : 'var(--text-2)',
       cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500',
@@ -373,8 +445,8 @@ const PostAction: React.FC<{ icon: any; label: string; onClick: () => void; acti
       transition: 'background var(--t-fast), color var(--t-fast)',
       minHeight: 44,
     }}
-    onMouseEnter={e => e.currentTarget.style.background = 'var(--accent-3)'}
-    onMouseLeave={e => e.currentTarget.style.background = active ? 'var(--accent-3)' : 'var(--bg-3)'}
+    onMouseEnter={e => { e.currentTarget.style.background = 'var(--accent-3)'; e.currentTarget.style.color = 'var(--text-1)' }}
+    onMouseLeave={e => { e.currentTarget.style.background = active ? 'var(--accent-3)' : 'var(--bg-3)'; e.currentTarget.style.color = active ? 'var(--text-1)' : 'var(--text-2)' }}
   >
     {icon} {label}
   </button>

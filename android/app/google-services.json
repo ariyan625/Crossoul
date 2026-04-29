@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "523219972208",
+    "project_id": "crossoul-8c103",
+    "storage_bucket": "crossoul-8c103.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:523219972208:android:9a12e105dabf69b6ae84b5",
+        "android_client_info": {
+          "package_name": "com.company.crossoul1"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3Ze5h3a92tElSlk4jKz_csOHXYQkP3FY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
+
 import { 
   BarChart3, Users, Ticket, 
-  Sparkles, Coffee, ExternalLink, Zap, CheckCircle2, AlertCircle
+  Sparkles, Coffee, Zap, CheckCircle2, AlertCircle,
+  ImagePlus, Camera, Edit3, X as XIcon, Plus
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import CafeOnboardingModal from './CafeOnboardingModal'
@@ -15,6 +17,8 @@ interface Cafe {
   owner_id: string
   discount_percent: number
   operating_hours: Record<string, string>
+  cover_url?: string
+  photos?: string[]
 }
 
 interface Reservation {
@@ -41,6 +45,58 @@ const BusinessDashboard: React.FC = () => {
   const [isRedeeming, setIsRedeeming] = useState(false)
   const [redeemError, setRedeemError] = useState<string | null>(null)
   const [redeemSuccess, setRedeemSuccess] = useState(false)
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
+  const [uploadingCover, setUploadingCover] = useState(false)
+  const [uploadingPhotos, setUploadingPhotos] = useState(false)
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const uploadFile = async (file: File) => {
+    if (!user) return null
+    const ext = file.name.split('.').pop()
+    const name = `${user.id}-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
+    const { error } = await supabase.storage.from('cafe-media').upload(name, file)
+    if (error) { console.warn('Upload error', error); return null }
+    return supabase.storage.from('cafe-media').getPublicUrl(name).data.publicUrl
+  }
+
+  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file || !cafe) return
+    setUploadingCover(true)
+    const url = await uploadFile(file)
+    if (url) {
+      await supabase.from('cafes').update({ cover_url: url }).eq('id', cafe.id)
+      setCafe({ ...cafe, cover_url: url })
+    }
+    setUploadingCover(false)
+  }
+
+  const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files || !cafe) return
+    setUploadingPhotos(true)
+    const urls: string[] = []
+    for (let i = 0; i < files.length; i++) {
+      const url = await uploadFile(files[i])
+      if (url) urls.push(url)
+    }
+    const updated = [...(cafe.photos || []), ...urls]
+    await supabase.from('cafes').update({ photos: updated }).eq('id', cafe.id)
+    setCafe({ ...cafe, photos: updated })
+    setUploadingPhotos(false)
+  }
+
+  const removePhoto = async (index: number) => {
+    if (!cafe?.photos) return
+    const updated = cafe.photos.filter((_: string, i: number) => i !== index)
+    await supabase.from('cafes').update({ photos: updated }).eq('id', cafe.id)
+    setCafe({ ...cafe, photos: updated })
+  }
 
   useEffect(() => {
     if (user) {
@@ -140,99 +196,171 @@ const BusinessDashboard: React.FC = () => {
     </div>
   )
 
-  return (
-    <div style={{ padding: '1rem 0' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '3rem' }}>
-        <div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.4rem 0.8rem', background: 'rgba(123, 45, 142, 0.05)', borderRadius: '20px', color: 'var(--kindred-purple)', fontWeight: '700', fontSize: '0.8rem', marginBottom: '1rem' }}>
-            <Sparkles size={14} /> <span>BUSINESS SUITE</span>
-          </div>
-          <h2 style={{ fontSize: '2.5rem', fontWeight: '900', letterSpacing: '-1.5px' }}>{cafe.name}</h2>
-        </div>
-        <button style={{ padding: '0.8rem 1.5rem', background: '#f6f7f8', border: 'none', borderRadius: '12px', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <ExternalLink size={18} /> View Public Pulse
-        </button>
-      </header>
+  const cardStyle: React.CSSProperties = {
+    background: 'var(--bg-2)', borderRadius: 'var(--r-xl)',
+    border: '1px solid var(--sep-2)', overflow: 'hidden',
+  }
+  const sectionTitle: React.CSSProperties = {
+    fontSize: '0.9rem', fontWeight: '700', color: 'var(--text-1)',
+    letterSpacing: 'var(--tracking)', display: 'flex', alignItems: 'center', gap: '0.5rem',
+    marginBottom: '1rem',
+  }
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.5rem', marginBottom: '3rem' }}>
-        <StatCard icon={<Users size={24} />} label="Live Circles" value={stats.activeReservations.toString()} />
-        <StatCard icon={<Ticket size={24} />} label="Total Redemptions" value={stats.totalRedemptions.toString()} />
-        <StatCard icon={<BarChart3 size={24} />} label="Community Resonance" value="Peak" color="#22c55e" />
+  return (
+    <div style={{ padding: isMobile ? '0.5rem 0' : '1rem 0', maxWidth: 960, margin: '0 auto' }}>
+
+      {/* ── Hero Header ── */}
+      <div style={{
+        position: 'relative', borderRadius: 'var(--r-xl)', overflow: 'hidden',
+        height: isMobile ? 200 : 260, marginBottom: '1.5rem',
+        background: cafe.cover_url ? 'var(--bg-3)' : 'linear-gradient(135deg, var(--bg-3) 0%, var(--bg-4) 100%)',
+      }}>
+        {cafe.cover_url && <img src={cafe.cover_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+        <div style={{
+          position: 'absolute', inset: 0,
+          background: 'linear-gradient(to top, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.1) 60%, transparent 100%)',
+          display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
+          padding: isMobile ? '1rem' : '1.5rem',
+        }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.25rem 0.6rem', background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(8px)', borderRadius: 'var(--r-pill)', marginBottom: '0.5rem', width: 'fit-content' }}>
+            <Sparkles size={12} color="#fff" /><span style={{ fontSize: '0.65rem', fontWeight: '700', color: '#fff', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Business Suite</span>
+          </div>
+          <h2 style={{ fontSize: isMobile ? '1.5rem' : '2rem', fontWeight: '800', color: '#fff', letterSpacing: '-0.5px', margin: 0 }}>{cafe.name}</h2>
+        </div>
+        <label style={{
+          position: 'absolute', top: isMobile ? '0.75rem' : '1rem', right: isMobile ? '0.75rem' : '1rem',
+          background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', borderRadius: 'var(--r-pill)',
+          padding: '0.4rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.35rem',
+          cursor: 'pointer', color: '#fff', fontSize: '0.75rem', fontWeight: '600',
+          border: '1px solid rgba(255,255,255,0.15)', transition: 'background 0.2s',
+        }}>
+          <Camera size={14} />{uploadingCover ? 'Uploading…' : 'Update Cover'}
+          <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleCoverUpload} />
+        </label>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '2rem' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-          {/* Reservation Manager */}
-          <section style={{ background: 'white', padding: '2rem', borderRadius: '24px', border: '1px solid #edeff1' }}>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Users size={20} color="var(--kindred-purple)" /> Active Circles
-            </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      {/* ── Gallery Strip ── */}
+      <div style={{ ...cardStyle, padding: '1rem', marginBottom: '1.5rem' }}>
+        <div style={{ ...sectionTitle, marginBottom: '0.75rem' }}><ImagePlus size={16} /> Gallery</div>
+        <div style={{ display: 'flex', gap: '0.625rem', overflowX: 'auto', paddingBottom: '0.25rem' }}>
+          {(cafe.photos || []).map((url: string, i: number) => (
+            <div key={i} style={{ position: 'relative', flexShrink: 0 }}>
+              <img src={url} alt="" style={{ width: isMobile ? 80 : 100, height: isMobile ? 80 : 100, borderRadius: 'var(--r-lg)', objectFit: 'cover', display: 'block' }} />
+              <button onClick={() => removePhoto(i)} style={{
+                position: 'absolute', top: 4, right: 4, width: 20, height: 20,
+                borderRadius: '50%', background: 'rgba(0,0,0,0.6)', border: 'none',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#fff', padding: 0,
+              }}><XIcon size={10} /></button>
+            </div>
+          ))}
+          <label style={{
+            width: isMobile ? 80 : 100, height: isMobile ? 80 : 100, borderRadius: 'var(--r-lg)',
+            border: '2px dashed var(--sep-2)', display: 'flex', flexDirection: 'column',
+            alignItems: 'center', justifyContent: 'center', gap: '0.25rem', cursor: 'pointer',
+            color: 'var(--text-3)', flexShrink: 0, transition: 'border-color 0.2s',
+          }}>
+            <Plus size={18} />
+            <span style={{ fontSize: '0.65rem', fontWeight: '600' }}>{uploadingPhotos ? 'Adding…' : 'Add'}</span>
+            <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={handleGalleryUpload} />
+          </label>
+        </div>
+      </div>
+
+      {/* ── Stat Cards ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '0.875rem', marginBottom: '1.5rem' }}>
+        {[
+          { icon: <Users size={20} />, label: 'Live Circles', value: stats.activeReservations.toString() },
+          { icon: <Ticket size={20} />, label: 'Redemptions', value: stats.totalRedemptions.toString() },
+          { icon: <BarChart3 size={20} />, label: 'Resonance', value: 'Peak', color: 'var(--green)' },
+        ].map((s, i) => (
+          <div key={i} style={{ ...cardStyle, padding: '1.125rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div style={{ width: 40, height: 40, borderRadius: 'var(--r-lg)', background: 'var(--bg-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-2)', flexShrink: 0 }}>{s.icon}</div>
+            <div>
+              <p style={{ fontSize: '0.68rem', fontWeight: '600', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.15rem' }}>{s.label}</p>
+              <p style={{ fontSize: '1.25rem', fontWeight: '800', color: s.color || 'var(--text-1)', letterSpacing: '-0.5px' }}>{s.value}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Main Grid ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.5fr 1fr', gap: '1rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+
+          {/* Reservations */}
+          <section style={{ ...cardStyle, padding: '1.25rem' }}>
+            <div style={sectionTitle}><Users size={16} color="var(--text-2)" /> Active Circles</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
               {reservations.map(res => (
-                <div key={res.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem', background: '#f6f7f8', borderRadius: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800' }}>
-                      {res.users?.username[0].toUpperCase()}
-                    </div>
+                <div key={res.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem', background: 'var(--bg-3)', borderRadius: 'var(--r-lg)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--bg-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '0.85rem', color: 'var(--text-1)' }}>{res.users?.username?.[0]?.toUpperCase()}</div>
                     <div>
-                      <p style={{ fontWeight: '800' }}>{res.users?.username}</p>
-                      <p style={{ fontSize: '0.8rem', color: '#878a8c', fontWeight: '600' }}>{new Date(res.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {res.seats} Seats</p>
+                      <p style={{ fontWeight: '600', fontSize: '0.875rem', color: 'var(--text-1)' }}>{res.users?.username}</p>
+                      <p style={{ fontSize: '0.75rem', color: 'var(--text-3)', fontWeight: '500' }}>{new Date(res.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {res.seats} Seats</p>
                     </div>
                   </div>
-                  <div style={{ padding: '0.4rem 0.8rem', background: 'white', borderRadius: '10px', fontSize: '0.75rem', fontWeight: '800', border: '1px solid #edeff1' }}>
-                    {res.status.toUpperCase()}
-                  </div>
+                  <span style={{ padding: '0.25rem 0.6rem', background: 'var(--bg-2)', borderRadius: 'var(--r-pill)', fontSize: '0.68rem', fontWeight: '600', color: 'var(--text-2)', border: '1px solid var(--sep-2)' }}>{res.status.toUpperCase()}</span>
                 </div>
               ))}
-              {reservations.length === 0 && <p style={{ textAlign: 'center', color: '#878a8c', padding: '2rem' }}>Quiet at the moment. Pulse a new offer?</p>}
+              {reservations.length === 0 && <p style={{ textAlign: 'center', color: 'var(--text-3)', padding: '2rem', fontSize: '0.85rem' }}>No active circles at the moment.</p>}
             </div>
           </section>
 
-          {/* Timing Section from previously */}
-          <section style={{ background: 'white', padding: '2rem', borderRadius: '24px', border: '1px solid #edeff1' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: '800' }}>Operating Hours</h3>
-              <button onClick={() => setShowTimingModal(true)} style={{ color: 'var(--kindred-purple)', fontWeight: '800', background: 'none', border: 'none', cursor: 'pointer' }}>Edit</button>
+          {/* Operating Hours */}
+          <section style={{ ...cardStyle, padding: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <div style={sectionTitle}><Edit3 size={15} color="var(--text-2)" /> Operating Hours</div>
+              <button onClick={() => setShowTimingModal(true)} style={{ color: 'var(--accent)', fontWeight: '600', background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.8rem', fontFamily: 'var(--font)' }}>Edit</button>
             </div>
-            {Object.keys(cafe.operating_hours || {}).slice(0, 3).map(day => (
-              <div key={day} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0' }}>
-                <span style={{ fontWeight: '700' }}>{day}</span>
-                <span style={{ color: '#878a8c', fontWeight: '600' }}>{cafe.operating_hours[day]}</span>
+            {Object.keys(cafe.operating_hours || {}).slice(0, 5).map(day => (
+              <div key={day} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.4rem 0', borderBottom: '1px solid var(--sep-2)' }}>
+                <span style={{ fontWeight: '600', fontSize: '0.82rem', color: 'var(--text-1)' }}>{day}</span>
+                <span style={{ color: 'var(--text-3)', fontSize: '0.82rem', fontWeight: '500' }}>{cafe.operating_hours[day]}</span>
               </div>
             ))}
           </section>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-          {/* Redemption Tool */}
-          <section style={{ background: 'black', padding: '2rem', borderRadius: '24px', color: 'white' }}>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Zap size={20} color="#22c55e" /> Pulse Redemption
-            </h3>
-            <div style={{ marginBottom: '1.5rem' }}>
-              <input 
-                placeholder="ENTER CODE (KINDRED-XXXX)"
-                value={redemptionCode}
-                onChange={(e) => setRedemptionCode(e.target.value)}
-                style={{ width: '100%', padding: '1.2rem', borderRadius: '16px', border: 'none', background: 'rgba(255,255,255,0.1)', color: 'white', fontWeight: '900', fontSize: '1.1rem', outline: 'none', letterSpacing: '1px' }}
-              />
-            </div>
-            {redeemError && <p style={{ color: '#ef4444', fontSize: '0.8rem', fontWeight: '700', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><AlertCircle size={14}/> {redeemError}</p>}
-            {redeemSuccess && <p style={{ color: '#22c55e', fontSize: '0.8rem', fontWeight: '700', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><CheckCircle2 size={14}/> Pulse captured successfully!</p>}
-            <button 
-              disabled={isRedeeming || !redemptionCode}
-              onClick={handleRedeem}
-              style={{ width: '100%', padding: '1.2rem', background: 'white', color: 'black', border: 'none', borderRadius: '16px', fontWeight: '900', cursor: 'pointer', opacity: (isRedeeming || !redemptionCode) ? 0.6 : 1 }}
-            >
-              {isRedeeming ? 'Validating...' : 'Capture Pulse'}
-            </button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+
+          {/* Redemption */}
+          <section style={{ background: 'var(--accent)', padding: '1.25rem', borderRadius: 'var(--r-xl)', color: 'var(--accent-fg)' }}>
+            <div style={{ ...sectionTitle, color: 'var(--accent-fg)', marginBottom: '1rem' }}><Zap size={16} /> Pulse Redemption</div>
+            <input placeholder="ENTER CODE" value={redemptionCode} onChange={e => setRedemptionCode(e.target.value)} style={{
+              width: '100%', padding: '0.875rem', borderRadius: 'var(--r-lg)', border: 'none',
+              background: 'rgba(255,255,255,0.12)', color: 'var(--accent-fg)', fontWeight: '700',
+              fontSize: '0.95rem', outline: 'none', letterSpacing: '0.5px', fontFamily: 'var(--font)', marginBottom: '0.75rem',
+            }} />
+            {redeemError && <p style={{ color: '#fca5a5', fontSize: '0.78rem', fontWeight: '600', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}><AlertCircle size={13} />{redeemError}</p>}
+            {redeemSuccess && <p style={{ color: '#86efac', fontSize: '0.78rem', fontWeight: '600', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}><CheckCircle2 size={13} />Captured!</p>}
+            <button disabled={isRedeeming || !redemptionCode} onClick={handleRedeem} style={{
+              width: '100%', padding: '0.875rem', background: 'var(--accent-fg)', color: 'var(--accent)',
+              border: 'none', borderRadius: 'var(--r-lg)', fontWeight: '700', cursor: 'pointer',
+              opacity: (isRedeeming || !redemptionCode) ? 0.5 : 1, fontFamily: 'var(--font)', fontSize: '0.875rem',
+            }}>{isRedeeming ? 'Validating…' : 'Capture Pulse'}</button>
           </section>
 
-          <section style={{ background: 'var(--kindred-gradient)', padding: '2rem', borderRadius: '24px', color: 'white' }}>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '1.5rem' }}>Active Reward</h3>
-            <p style={{ fontSize: '2rem', fontWeight: '900' }}>{cafe.discount_percent}%</p>
-            <button onClick={() => setShowCouponModal(true)} style={{ width: '100%', padding: '1rem', marginTop: '1rem', background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: '12px', color: 'white', fontWeight: '800', cursor: 'pointer' }}>Update Reward</button>
+          {/* Active Reward */}
+          <section style={{ ...cardStyle, padding: '1.25rem', textAlign: 'center' }}>
+            <p style={{ fontSize: '0.68rem', fontWeight: '600', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.5rem' }}>Active Reward</p>
+            <p style={{ fontSize: '2.5rem', fontWeight: '900', color: 'var(--text-1)', letterSpacing: '-1px' }}>{cafe.discount_percent}%</p>
+            <button onClick={() => setShowCouponModal(true)} style={{
+              width: '100%', padding: '0.75rem', marginTop: '0.75rem',
+              background: 'var(--bg-3)', border: '1px solid var(--sep-2)',
+              borderRadius: 'var(--r-lg)', color: 'var(--text-1)', fontWeight: '600',
+              cursor: 'pointer', fontFamily: 'var(--font)', fontSize: '0.82rem',
+              transition: 'background 0.2s',
+            }}>Update Reward</button>
           </section>
+
+          {/* Edit Listing */}
+          <button onClick={() => setShowOnboarding(true)} style={{
+            width: '100%', padding: '0.875rem', background: 'var(--bg-2)', color: 'var(--text-1)',
+            border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', fontWeight: '600',
+            cursor: 'pointer', fontFamily: 'var(--font)', fontSize: '0.85rem',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
+          }}><Edit3 size={15} />Edit Cafe Details</button>
         </div>
       </div>
 
@@ -242,15 +370,5 @@ const BusinessDashboard: React.FC = () => {
     </div>
   )
 }
-
-const StatCard = ({ icon, label, value, color }: { icon: any, label: string, value: string, color?: string }) => (
-  <div style={{ background: 'white', padding: '1.5rem', borderRadius: '24px', border: '1px solid #edeff1', display: 'flex', alignItems: 'center', gap: '1.2rem' }}>
-    <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'rgba(123, 45, 142, 0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--kindred-purple)' }}>{icon}</div>
-    <div>
-      <p style={{ fontSize: '0.75rem', fontWeight: '800', color: '#878a8c', textTransform: 'uppercase' }}>{label}</p>
-      <p style={{ fontSize: '1.5rem', fontWeight: '900', color: color || '#1c1c1c' }}>{value}</p>
-    </div>
-  </div>
-)
 
 export default BusinessDashboard

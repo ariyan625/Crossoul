@@ -6,11 +6,17 @@ import PostList from './components/social/PostList'
 import ReservationModal from './components/shared/ReservationModal'
 import OnboardingBanner from './components/shared/OnboardingBanner'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useState, useEffect, lazy, Suspense } from 'react'
+import { useState, useEffect, lazy, Suspense, useRef } from 'react'
 import { useAuth } from './context/AuthContext'
 import { appEvents } from './events'
 import { parseDeepLink } from './lib/deepLink'
-import { Globe, ArrowRight, Shield, Zap } from 'lucide-react'
+import { consumePendingPushNav } from './lib/pushNotifications'
+import { ArrowRight, Shield, Zap, Globe } from 'lucide-react'
+import EmojiEffectsOverlay from './components/shared/EmojiEffectsOverlay'
+import { FrequencyDial } from './components/dial/FrequencyDial'
+import { useElevenEleven, useTimeOfDay } from './hooks/useEasterEggs'
+import { useAndroidBackHandler } from './hooks/useAndroidBackHandler'
+import { useToast } from './components/shared/Toast'
 
 const CommunityDiscovery = lazy(() => import('./components/discovery/CommunityDiscovery'))
 const CafeDiscovery = lazy(() => import('./components/discovery/CafeDiscovery'))
@@ -23,7 +29,11 @@ type ViewType = 'discovery' | 'global' | 'communal' | 'profile' | 'cafes' | 'set
 
 function App() {
   const { user, loading } = useAuth()
-  const [activeView, setActiveView] = useState<ViewType>('discovery')
+  useElevenEleven()
+  useTimeOfDay()
+  const { showToast } = useToast()
+  useAndroidBackHandler(showToast)
+  const [activeView, setActiveView] = useState<ViewType>('global')
   const [selectedCampusId, setSelectedCampusId] = useState<string | null>(null)
   const [targetConversationId, setTargetConversationId] = useState<string | null>(null)
   const [isFirstPostMode, setIsFirstPostMode] = useState(false)
@@ -40,7 +50,17 @@ function App() {
       setSelectedCafe(null)
       return
     }
-    // Deep link takes precedence over smart default
+    // 1. Cold-start from a notification tap (highest priority — set before app booted)
+    const pendingNav = consumePendingPushNav()
+    if (pendingNav) {
+      if (pendingNav.view === 'chats') {
+        handleViewChange('chats', undefined, false, { conversationId: pendingNav.conversationId })
+      } else {
+        handleViewChange(pendingNav.view)
+      }
+      return
+    }
+    // 2. Deep link from URL (browser/PWA share, custom scheme on Android)
     const deepLink = parseDeepLink(window.location.href)
     if (deepLink) {
       if (deepLink.view === 'communal') handleViewChange('communal', deepLink.campusId)
@@ -49,9 +69,22 @@ function App() {
       window.history.replaceState(null, '', window.location.pathname)
       return
     }
-    // Smart default: restore last campus on login
+    // 3. Smart default: restore last campus on login
     const lastCampus = localStorage.getItem('cx:last-campus')
     if (lastCampus) handleViewChange('communal', lastCampus)
+    else handleViewChange('global')
+  }, [user])
+
+  // ── In-session push taps (app already running) ──
+  useEffect(() => {
+    if (!user) return
+    return appEvents.on('nav:push', (target: { view: string; conversationId?: string }) => {
+      if (target.view === 'chats') {
+        handleViewChange('chats', undefined, false, { conversationId: target.conversationId })
+      } else {
+        handleViewChange(target.view)
+      }
+    })
   }, [user])
 
   useEffect(() => {
@@ -62,6 +95,9 @@ function App() {
       }
     })
   }, [hasPosted])
+
+  // ── History-backed navigation ──
+  const lastPushedRef = useRef<string>('')
 
   const handleViewChange = (view: string, communityId?: string, isNew?: boolean, data?: any) => {
     setActiveView(view as ViewType)
@@ -77,10 +113,55 @@ function App() {
     } else if (view !== 'communal') {
       setSelectedCampusId(null)
     }
+
+    // Push to browser history (guard against duplicate pushes)
+    const stateKey = `${view}:${communityId || ''}:${data?.conversationId || ''}`
+    if (lastPushedRef.current !== stateKey) {
+      // When jumping directly into a conversation (push notification, deep link),
+      // insert a chat-list entry first so back-press returns to inbox, not home.
+      if (view === 'chats' && data?.conversationId && lastPushedRef.current !== 'chats::') {
+        window.history.pushState({ view: 'chats', communityId: null, conversationId: null }, '', '#chats')
+      }
+      lastPushedRef.current = stateKey
+      window.history.pushState(
+        { view, communityId: communityId || null, conversationId: data?.conversationId || null },
+        '',
+        `#${view}`
+      )
+    }
   }
 
+  // Set initial history state
+  useEffect(() => {
+    window.history.replaceState({ view: activeView, communityId: selectedCampusId }, '', `#${activeView}`)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Listen for Android/browser back button
+  useEffect(() => {
+    const onPopState = (e: PopStateEvent) => {
+      const state = e.state
+      if (!state?.view) {
+        // At root — let browser handle (will exit app)
+        return
+      }
+      // Restore navigation state without pushing again
+      const view = state.view as ViewType
+      lastPushedRef.current = `${view}:${state.communityId || ''}:${state.conversationId || ''}`
+      setActiveView(view)
+      setIsFirstPostMode(false)
+      if (state.communityId) {
+        setSelectedCampusId(state.communityId)
+      } else if (view !== 'communal') {
+        setSelectedCampusId(null)
+      }
+      setTargetConversationId(view === 'chats' && state.conversationId ? state.conversationId : null)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
   if (loading) return (
-    <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
+    <div style={{ height: 'calc(var(--vh, 1vh) * 100)', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
       <div className="loading-spinner" />
     </div>
   )
@@ -88,7 +169,7 @@ function App() {
   /* ── Landing ── */
   if (!user && !showAuth) {
     return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg)', color: 'var(--text-1)', overflow: 'hidden' }}>
+      <div style={{ minHeight: 'calc(var(--vh, 1vh) * 100)', background: 'var(--bg)', color: 'var(--text-1)', overflow: 'hidden' }}>
 
         {/* Nav */}
         <nav style={{
@@ -101,7 +182,7 @@ function App() {
           padding: '0 2rem', height: 52,
         }}>
           <span style={{ fontSize: '1rem', fontWeight: '700', letterSpacing: 'var(--tracking-tighter)' }}>
-            CROSSOULS
+            CROSSOUL
           </span>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button onClick={() => setShowAuth(true)} style={{
@@ -210,7 +291,7 @@ function App() {
 
         <footer style={{ padding: '3rem 2rem', textAlign: 'center', borderTop: '1px solid var(--sep-2)' }}>
           <p style={{ color: 'var(--text-3)', fontSize: '0.8rem', letterSpacing: '0.04em' }}>
-            © 2026 CROSSOULS
+            © 2026 CROSSOUL
           </p>
         </footer>
       </div>
@@ -221,7 +302,7 @@ function App() {
   if (!user && showAuth) {
     return (
       <div style={{
-        minHeight: '100vh', background: 'var(--bg)',
+        minHeight: 'calc(var(--vh, 1vh) * 100)', background: 'var(--bg)',
         display: 'flex', flexDirection: 'column', alignItems: 'center',
         justifyContent: 'center', padding: '2rem 1rem'
       }}>
@@ -253,17 +334,21 @@ function App() {
 
   /* ── App Shell ── */
   return (
+    <>
+    <EmojiEffectsOverlay />
     <KindredLayout
       activeView={activeView === 'communal' ? 'circle' : activeView}
       onViewChange={handleViewChange}
       activeCommunityId={selectedCampusId}
     >
-      <OnboardingBanner
-        currentView={activeView}
-        onNavigate={(view) => handleViewChange(view)}
-        hasJoinedCampus={!!selectedCampusId}
-        hasPosted={hasPosted}
-      />
+      {activeView !== 'chats' && (
+        <OnboardingBanner
+          currentView={activeView}
+          onNavigate={(view) => handleViewChange(view)}
+          hasJoinedCampus={!!selectedCampusId}
+          hasPosted={hasPosted}
+        />
+      )}
       <Suspense fallback={<div style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div className="loading-spinner" /></div>}>
       <AnimatePresence mode="wait">
         {activeView === 'discovery' && (
@@ -273,21 +358,17 @@ function App() {
         )}
 
         {activeView === 'global' && (
-          <motion.div key="global" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-            <div style={{ marginBottom: '1rem' }}>
-              <div style={{
-                padding: '0.75rem 1rem', background: 'var(--bg-2)',
-                border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)',
-                marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem'
-              }}>
-                <div style={{ width: 28, height: 28, background: 'var(--bg-3)', borderRadius: 'var(--r-sm)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Globe size={14} strokeWidth={2} color="var(--text-2)" />
-                </div>
-                <div>
-                  <p style={{ margin: 0, fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-1)' }}>Global Feed</p>
-                  <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-3)' }}>Thoughts from every community.</p>
-                </div>
-              </div>
+          <motion.div
+            key="global"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            data-feed-root
+            style={{ background: 'var(--dial-bg-tint, transparent)', minHeight: '100%' }}
+          >
+            <FrequencyDial />
+            <div style={{ marginBottom: '0.75rem' }}>
               <PostDraft campusId="global" onPostCreated={() => {}} />
             </div>
             <PostList campusId="" onNavigate={(view, data) => handleViewChange(view, undefined, false, data)} />
@@ -327,7 +408,7 @@ function App() {
 
         {activeView === 'settings' && (
           <motion.div key="settings" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-            <SettingsPage onNavigateToBusiness={() => handleViewChange('business')} />
+            <SettingsPage onNavigateToBusiness={() => handleViewChange('business')} onNavigateToDiscovery={() => handleViewChange('discovery')} />
           </motion.div>
         )}
 
@@ -339,7 +420,10 @@ function App() {
 
         {activeView === 'chats' && (
           <motion.div key="chats" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} style={{ height: '100%' }} transition={{ duration: 0.2 }}>
-            <ChatPage initialConversationId={targetConversationId || undefined} />
+            <ChatPage
+              initialConversationId={targetConversationId || undefined}
+              onConversationOpen={setTargetConversationId}
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -353,6 +437,7 @@ function App() {
         />
       )}
     </KindredLayout>
+    </>
   )
 }
 

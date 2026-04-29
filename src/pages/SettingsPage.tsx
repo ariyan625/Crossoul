@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Sun, Bell, ShieldCheck, Lock, Briefcase, Ticket, HelpCircle, LogOut,
-  ChevronRight, User, Check, Moon
+  ChevronRight, User, Check, Moon, Compass
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
@@ -12,7 +12,7 @@ import DigitalCard from '../components/layout/DigitalCard'
 
 type Pane = null | 'partner' | 'bridge'
 
-const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void }> = ({ onNavigateToBusiness }) => {
+const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDiscovery?: () => void }> = ({ onNavigateToBusiness, onNavigateToDiscovery }) => {
   const { profile, user, refreshProfile } = useAuth()
   const { theme, setTheme } = useTheme()
   const [pane, setPane] = useState<Pane>(null)
@@ -146,6 +146,7 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void }> = ({ onNavig
       {/* ── Account ── */}
       <SectionLabel>Account</SectionLabel>
       <SetGroup>
+        <SetRow icon={<Compass size={14} strokeWidth={2} />} label="Discover Circles" chevron onClick={onNavigateToDiscovery} />
         <SetRow icon={<Lock size={14} strokeWidth={2} />} label="Password & Security" chevron />
         <SetRow icon={<Briefcase size={14} strokeWidth={2} />} label="Partner Onboarding" chevron onClick={() => setPane('partner')} />
         <SetRow icon={<Ticket size={14} strokeWidth={2} />} label="My Bridge Cards" chevron onClick={() => setPane('bridge')} />

@@ -32,7 +32,8 @@ export function useNotifications(
       .channel(`notif-messages-${userId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload: any) => {
         const msg = payload.new
-        if (msg.user_id === userId) return
+        // Never notify the sender about their own message
+        if (msg.sender_id === userId) return
 
         const { data: membership } = await supabase
           .from('conversation_members')
@@ -44,7 +45,7 @@ export function useNotifications(
         if (!membership) return
 
         const { data: sender } = await supabase
-          .from('users').select('username').eq('id', msg.user_id).maybeSingle()
+          .from('users').select('username').eq('id', msg.sender_id).maybeSingle()
 
         addNotification({
           id: `msg-${msg.id}`,

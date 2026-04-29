@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
-import { motion } from 'framer-motion'
-import { Send, Image, Video, MoreVertical, ChevronLeft, Check, CheckCheck, AlertCircle } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Send, Paperclip, ChevronLeft, Check, CheckCheck, AlertCircle, Smile, Mic, X, Palette, Image as ImageIcon, Reply } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { getCached, setCached } from '../../hooks/useCache'
 import { compressImage } from '../../lib/imageCompression'
 import { messagePop } from '../../lib/motion'
 import ProgressiveImage from '../shared/ProgressiveImage'
+import { isEmojiOnly, getFirstEmoji, triggerEffect } from '../../hooks/useEmojiEffects'
 
 type MsgStatus = 'sending' | 'sent' | 'failed'
 
@@ -17,38 +18,376 @@ interface Message {
   media_url: string | null
   media_type: 'image' | 'video' | null
   created_at: string
-  sender: { username: string }
+  sender: { username: string; avatar_url?: string | null }
   _status?: MsgStatus
 }
 
 const CACHE_KEY = (id: string) => `messages:${id}`
+const PREF_KEY = (id: string) => `chat-prefs:${id}`
+
+type ChatPrefs = {
+  theme: string
+  wallpaper: string
+  customWallpaper?: string
+  wallpaperFit: 'cover' | 'contain' | 'repeat'
+  wallpaperPosition: 'center' | 'top' | 'bottom'
+  bubbleShape: 'round' | 'sharp' | 'pill' | 'tail'
+  inColor: string
+  fontSize: 'sm' | 'md' | 'lg' | 'xl'
+  outGradientEnd: string
+  tintMode: 'dark' | 'light'
+  tintOpacity: number
+  timestampMode: 'always' | 'tap' | 'hide'
+  vibeMode: boolean
+}
+
+type ChatTheme = {
+  id: string
+  name: string
+  out: string
+  accent: string
+  preview: string
+}
+
+type ChatWallpaper = {
+  id: string
+  name: string
+  background: string
+  preview: string
+  animClass?: string
+}
+
+type StickerPack = { id: string; name: string; icon: string; stickers: string[] }
+
+const CHAT_THEMES: ChatTheme[] = [
+  { id: 'blue', name: 'Classic', out: '#2563EB', accent: '#2563EB', preview: 'linear-gradient(135deg,#2563EB,#60A5FA)' },
+  { id: 'ig', name: 'Instagram', out: '#D946EF', accent: '#F97316', preview: 'linear-gradient(135deg,#833AB4,#FD1D1D,#FCB045)' },
+  { id: 'violet', name: 'Violet', out: '#7C3AED', accent: '#A855F7', preview: 'linear-gradient(135deg,#7C3AED,#EC4899)' },
+  { id: 'mint', name: 'Mint', out: '#059669', accent: '#10B981', preview: 'linear-gradient(135deg,#059669,#67E8F9)' },
+  { id: 'mono', name: 'Mono', out: '#111827', accent: '#6B7280', preview: 'linear-gradient(135deg,#111827,#6B7280)' },
+]
+
+const CHAT_WALLPAPERS: ChatWallpaper[] = [
+  { id: 'plain',  name: 'Plain',     background: 'var(--chat-bg, var(--bg))',                                                                                                                                                           preview: 'var(--bg)' },
+  { id: 'soft',   name: 'Soft',      background: 'radial-gradient(circle at 20% 20%, rgba(37,99,235,0.10), transparent 30%), radial-gradient(circle at 80% 10%, rgba(236,72,153,0.10), transparent 28%), var(--bg)',                    preview: 'linear-gradient(135deg,#EFF6FF,#FDF2F8)' },
+  { id: 'mesh',   name: 'Mesh',      background: 'linear-gradient(135deg, rgba(37,99,235,0.10), rgba(16,185,129,0.08), rgba(249,115,22,0.09)), var(--bg)',                                                                               preview: 'linear-gradient(135deg,#DBEAFE,#DCFCE7,#FFEDD5)' },
+  { id: 'night',  name: 'Night',     background: 'radial-gradient(circle at 30% 20%, rgba(96,165,250,0.18), transparent 34%), linear-gradient(145deg,#0F172A,#111827)',                                                                  preview: 'linear-gradient(135deg,#0F172A,#1D4ED8)' },
+  { id: 'aurora', name: '✦ Aurora',  background: 'linear-gradient(-45deg,#0F0C29,#302B63,#24243e)',  preview: 'linear-gradient(135deg,#302B63,#7B2D8B)', animClass: 'wp-aurora' },
+  { id: 'sunset', name: '✦ Sunset',  background: 'linear-gradient(-45deg,#FF416C,#FF4B2B,#f093fb)', preview: 'linear-gradient(135deg,#FF416C,#f093fb)', animClass: 'wp-sunset' },
+  { id: 'ocean',  name: '✦ Ocean',   background: 'linear-gradient(-45deg,#0575E6,#02298A,#021B79)', preview: 'linear-gradient(135deg,#021B79,#0099F7)', animClass: 'wp-ocean'  },
+  { id: 'forest', name: '✦ Forest',  background: 'linear-gradient(-45deg,#1B4332,#52B788,#2D6A4F)', preview: 'linear-gradient(135deg,#1B4332,#40916C)', animClass: 'wp-forest' },
+]
+
+const STICKER_PACKS: StickerPack[] = [
+  { id: 'vibes',  name: 'Vibes',  icon: '🔥', stickers: ['🔥💯','✨💫','😭💀','💀🤣','👀💭','😤💢','🙏✨','🤯💥','💅✨','😮‍💨💨','🫶🏽','🌪️⚡'] },
+  { id: 'love',   name: 'Love',   icon: '💕', stickers: ['💕✨','🥰💖','💌💝','🫂❤️','😊💛','🌹❤️','💘🌸','🦋💖','🌺💜','💝🌙','🤍✨','💫💗'] },
+  { id: 'campus', name: 'Campus', icon: '🎓', stickers: ['📚😤','😴📖','☕💻','🎓🔥','📝😭','🎉🏆','🍕😍','😤📊','🎮😂','🏃‍♂️💨','🤝🎓','🎭✨'] },
+]
+
+const SKIN_TONE_MODS = ['🏻','🏼','🏽','🏾','🏿']
+const SKIN_TONE_COMPAT = new Set(['👍','👎','✌️','👌','🤞','🤝','👏','🙌','🙏','💪','👋','🤙','🖐️','☝️'])
+
+type IncomingColor = { id: string; bg: string; fg: string; preview: string }
+
+const INCOMING_COLORS: IncomingColor[] = [
+  { id: '',        bg: '',        fg: '',        preview: 'var(--chat-in, var(--bg-2))' },
+  { id: 'slate',   bg: '#2A2D3E', fg: '#EBEBF5', preview: '#2A2D3E' },
+  { id: 'navy',    bg: '#1E3A5F', fg: '#FFFFFF', preview: '#1E3A5F' },
+  { id: 'violet',  bg: '#2D1B69', fg: '#FFFFFF', preview: '#2D1B69' },
+  { id: 'forest',  bg: '#1B3A2D', fg: '#CCFFD8', preview: '#1B3A2D' },
+  { id: 'wine',    bg: '#4A1C1C', fg: '#FFD6D6', preview: '#4A1C1C' },
+  { id: 'sand',    bg: '#EDE0C4', fg: '#2C1A0E', preview: '#EDE0C4' },
+  { id: 'blush',   bg: '#F9D7E2', fg: '#3D1020', preview: '#F9D7E2' },
+]
+
+const FONT_SIZES: Record<ChatPrefs['fontSize'], string> = {
+  sm: '0.8rem',
+  md: '0.925rem',
+  lg: '1.05rem',
+  xl: '1.2rem',
+}
+
+const BUBBLE_SHAPE_PREVIEWS: Record<ChatPrefs['bubbleShape'], string> = {
+  round: 'Soft',
+  sharp: 'Square',
+  pill:  'Pill',
+  tail:  'Classic',
+}
+
+const GRADIENT_ENDS: { id: string; label: string }[] = [
+  { id: '',        label: 'Solid'  },
+  { id: '#818CF8', label: 'Indigo' },
+  { id: '#38BDF8', label: 'Sky'    },
+  { id: '#34D399', label: 'Mint'   },
+  { id: '#F472B6', label: 'Pink'   },
+  { id: '#FB923C', label: 'Orange' },
+  { id: '#FACC15', label: 'Gold'   },
+  { id: '#E2E8F0', label: 'Pearl'  },
+]
+
+
+const QUICK_EMOJIS = ['❤️', '😂', '🔥', '👍', '🎉', '😮', '😢', '👀']
+
+const EMOJI_TABS: { icon: string; emojis: string[] }[] = [
+  {
+    icon: '😊',
+    emojis: ['😀','😃','😄','😁','😅','😂','🤣','🥹','😊','😇','🥰','😍','🤩','😎','🤔','😏','😒','😢','😭','😤','😠','😡','🤯','😳','🥵','🥶','😱','😨','🤗','🫡','🤭','🤫','😶','🙄','😬','😮','🥱','😴','🫠','😷','🤒','🤕','🥴','🫥'],
+  },
+  {
+    icon: '👍',
+    emojis: ['👍','👎','👌','✌️','🤞','🫰','🤝','👏','🙌','🤲','🙏','💪','🫶','❤️','🧡','💛','💚','💙','💜','🖤','🤍','💔','❤️‍🔥','💯','🔥','✨','⭐','🌟','💫','💥','🎉','🎊','🏆','🎁','💎','🚀','🌈','☀️','🌙','❄️'],
+  },
+  {
+    icon: '🐶',
+    emojis: ['🐶','🐱','🐭','🐰','🦊','🐻','🐼','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🦆','🦅','🦉','🐺','🐴','🦄','🐝','🦋','🐢','🐍','🐙','🦑','🐬','🐳','🦈','🦁','🐘','🦒','🦓','🦍','🦧','🐿️','🦔'],
+  },
+  {
+    icon: '🍕',
+    emojis: ['🍕','🍔','🍟','🌮','🌯','🍜','🍝','🍣','🍱','🍙','🥗','🥘','🍲','🥪','🥨','🧀','🍞','🧇','🥞','🍳','🍩','🍪','🍰','🎂','🧁','🍫','🍬','🍭','🍿','🧋','☕','🍵','🧃','🥤','🍺','🍻','🍾','🥂','🍷','🍸','🍹'],
+  },
+]
+
+type QueuedReaction = {
+  id: string
+  messageId: string
+  userId: string
+  emoji: string
+  remove: boolean
+}
+
+const REACTION_RETRY_KEY = 'cx:reaction-retry-queue'
+
+function getQueuedReactions(): QueuedReaction[] {
+  try { return JSON.parse(localStorage.getItem(REACTION_RETRY_KEY) ?? '[]') } catch { return [] }
+}
+
+function setQueuedReactions(queue: QueuedReaction[]) {
+  try { localStorage.setItem(REACTION_RETRY_KEY, JSON.stringify(queue)) } catch {}
+}
+
+function queueReactionRetry(action: Omit<QueuedReaction, 'id'>) {
+  const queue = getQueuedReactions().filter(q => !(q.messageId === action.messageId && q.userId === action.userId && q.emoji === action.emoji))
+  queue.push({ ...action, id: `reaction-${Date.now()}-${Math.random()}` })
+  setQueuedReactions(queue)
+}
+
+function getChatPrefs(conversationId: string): ChatPrefs {
+  const defaults: ChatPrefs = {
+    theme: 'blue', wallpaper: 'plain', wallpaperFit: 'cover', wallpaperPosition: 'center',
+    bubbleShape: 'round', inColor: '', fontSize: 'md',
+    outGradientEnd: '', tintMode: 'dark', tintOpacity: 0, timestampMode: 'always', vibeMode: false,
+  }
+  try {
+    const stored = JSON.parse(localStorage.getItem(PREF_KEY(conversationId)) ?? '{}')
+    if (typeof stored.wallpaper === 'string' && stored.wallpaper.startsWith('url(')) {
+      const match = stored.wallpaper.match(/^url\((.*)\)\s/i)
+      return {
+        ...defaults,
+        ...stored,
+        wallpaper: 'custom',
+        customWallpaper: match?.[1] ?? stored.wallpaper.replace(/^url\(|\).*$/g, ''),
+      }
+    }
+    return { ...defaults, ...stored }
+  } catch {
+    return defaults
+  }
+}
+
+function getWallpaperStyle(prefs: ChatPrefs): React.CSSProperties {
+  if (prefs.wallpaper === 'custom' && prefs.customWallpaper) {
+    return {
+      backgroundColor: 'var(--bg)',
+      backgroundImage: `url(${prefs.customWallpaper})`,
+      backgroundSize: prefs.wallpaperFit === 'repeat' ? 'auto' : prefs.wallpaperFit,
+      backgroundPosition: prefs.wallpaperPosition,
+      backgroundRepeat: prefs.wallpaperFit === 'repeat' ? 'repeat' : 'no-repeat',
+    }
+  }
+
+  const preset = CHAT_WALLPAPERS.find(w => w.id === prefs.wallpaper) ?? CHAT_WALLPAPERS[0]
+  return { background: preset.background }
+}
+
+function deriveAliasColor(name: string): string {
+  const palette = ['#C026D3','#7C3AED','#0EA5E9','#10B981','#F59E0B','#EF4444','#EC4899','#6366F1','#14B8A6','#F97316']
+  let h = 0
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0
+  return palette[Math.abs(h) % palette.length]
+}
+
+function applyTone(emoji: string, tone: string): string {
+  if (!tone || !SKIN_TONE_COMPAT.has(emoji)) return emoji
+  return emoji + tone
+}
+
+function getBubbleRadius(shape: ChatPrefs['bubbleShape'], isMe: boolean, isLast: boolean): string {
+  if (shape === 'sharp') return '8px'
+  if (shape === 'pill')  return '999px'
+  const r = 18
+  const tail = shape === 'tail' ? 0 : 4
+  return isMe
+    ? `${r}px ${r}px ${isLast ? tail : r}px ${r}px`
+    : `${r}px ${r}px ${r}px ${isLast ? tail : r}px`
+}
+
+function formatTime(iso: string) {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function formatDateSep(iso: string) {
+  const d = new Date(iso)
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return 'Today'
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+}
+
+function needsSep(curr: Message, prev: Message | undefined) {
+  if (!prev) return true
+  return new Date(curr.created_at).toDateString() !== new Date(prev.created_at).toDateString()
+}
 
 const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBack?: () => void }> = ({ conversationId, onBack }) => {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const [messages, setMessages] = useState<Message[]>(() => getCached<Message[]>(CACHE_KEY(conversationId)) ?? [])
-  const [newMessage, setNewMessage] = useState('')
+  const [draft, setDraft] = useState('')
   const [loading, setLoading] = useState(true)
   const [uploadingMedia, setUploadingMedia] = useState(false)
   const [typingUsers, setTypingUsers] = useState<string[]>([])
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const [showEmoji, setShowEmoji] = useState(false)
+  const [showCustomize, setShowCustomize] = useState(false)
+  const [emojiTab, setEmojiTab] = useState(0)
+  const [contact, setContact] = useState<{ username: string; avatar_url?: string | null }>({ username: 'Chat' })
+  const [chatPrefs, setChatPrefs] = useState<ChatPrefs>(() => getChatPrefs(conversationId))
+  const [reactions, setReactions] = useState<Record<string, Record<string, number>>>({})
+  const [myReactions, setMyReactions] = useState<Record<string, Set<string>>>({})
+  const [activePicker, setActivePicker] = useState<string | null>(null)
+  const [visibleTimestamps, setVisibleTimestamps] = useState<Set<string>>(new Set())
+  const [skinTone, setSkinTone] = useState<string>(() => localStorage.getItem('cx:skin-tone') ?? '')
+  const [stickerPackIdx, setStickerPackIdx] = useState(0)
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const [wallpaperStaging, setWallpaperStaging] = useState<string | null>(null)
+  const [wallpaperPan, setWallpaperPan] = useState({ x: 0, y: 0 })
+  const [wallpaperZoom, setWallpaperZoom] = useState(1)
+  const wallpaperPanStart = useRef<{ x: number; y: number; ox: number; oy: number; dist?: number; oz?: number } | null>(null)
+  const [swipingMsg, setSwipingMsg] = useState<{ id: string; dx: number } | null>(null)
+  const [showContactProfile, setShowContactProfile] = useState(false)
+  const [contactProfile, setContactFullProfile] = useState<any>(null)
+  const [contactUserId, setContactUserId] = useState<string | null>(null)
+
+  const messagesRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const wallpaperInputRef = useRef<HTMLInputElement>(null)
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const presenceChannel = useRef<ReturnType<typeof supabase.channel> | null>(null)
+  const seenIds = useRef<Set<string>>(new Set())
+  const reactDebounce = useRef<Set<string>>(new Set())
+  const pendingReactions = useRef<Set<string>>(new Set())
+  const lastReactTime = useRef(0)
+  const lastTap = useRef(0)
+  const swipeTouchStart = useRef<{ id: string; x: number; y: number } | null>(null)
+  const didSwipe = useRef(false)
+  const activeTheme = CHAT_THEMES.find(t => t.id === chatPrefs.theme) ?? CHAT_THEMES[0]
+  const wallpaperStyle = getWallpaperStyle(chatPrefs)
+  const wallpaperEntry = CHAT_WALLPAPERS.find(w => w.id === chatPrefs.wallpaper) ?? CHAT_WALLPAPERS[0]
+  const activeInColor = INCOMING_COLORS.find(c => c.id === chatPrefs.inColor) ?? INCOMING_COLORS[0]
+  const vibeColor = (chatPrefs.vibeMode && profile?.alias_name) ? deriveAliasColor(profile.alias_name) : null
+  const tintCss = chatPrefs.tintOpacity > 0
+    ? (chatPrefs.tintMode === 'dark'
+        ? `rgba(0,0,0,${(chatPrefs.tintOpacity / 100).toFixed(2)})`
+        : `rgba(255,255,255,${(chatPrefs.tintOpacity / 100).toFixed(2)})`)
+    : ''
+
+  // Fetch contact name from conversation
+  useEffect(() => {
+    if (!conversationId || !user) return
+    supabase
+      .from('conversation_members')
+      .select('user_id, users ( username, avatar_url )')
+      .eq('conversation_id', conversationId)
+      .neq('user_id', user.id)
+      .limit(1)
+      .then(({ data }) => {
+        const member = (data?.[0] as any)
+        const other = member?.users
+        if (other?.username) setContact({ username: other.username, avatar_url: other.avatar_url })
+        if (member?.user_id) setContactUserId(member.user_id)
+      })
+  }, [conversationId, user])
+
+  useEffect(() => {
+    setChatPrefs(getChatPrefs(conversationId))
+    setShowCustomize(false)
+  }, [conversationId])
+
+
+  useEffect(() => {
+    if (!user) {
+      setMyReactions({})
+      pendingReactions.current.clear()
+      reactDebounce.current.clear()
+    }
+  }, [user])
+
+  useEffect(() => {
+    const flushQueuedReactions = async () => {
+      if (!user || !navigator.onLine) return
+      const queue = getQueuedReactions()
+      if (!queue.length) return
+
+      const remaining: QueuedReaction[] = []
+      for (const action of queue) {
+        if (action.userId !== user.id) {
+          remaining.push(action)
+          continue
+        }
+
+        const key = `${action.messageId}:${action.emoji}`
+        pendingReactions.current.add(key)
+        const { error } = action.remove
+          ? await supabase.from('message_reactions').delete().match({
+            message_id: action.messageId,
+            user_id: action.userId,
+            emoji: action.emoji,
+          })
+          : await supabase.from('message_reactions').insert({
+            message_id: action.messageId,
+            user_id: action.userId,
+            emoji: action.emoji,
+          })
+
+        if (error && error.code !== '23505') remaining.push(action)
+        setTimeout(() => pendingReactions.current.delete(key), 900)
+      }
+      setQueuedReactions(remaining)
+    }
+
+    window.addEventListener('online', flushQueuedReactions)
+    flushQueuedReactions()
+    return () => window.removeEventListener('online', flushQueuedReactions)
+  }, [user])
 
   useEffect(() => {
     if (!conversationId) return
-
+    seenIds.current = new Set()
     fetchMessages()
 
-    /* Realtime: new messages */
     const msgChannel = supabase.channel(`conv-${conversationId}`)
       .on('postgres_changes', {
         event: 'INSERT', schema: 'public', table: 'messages',
         filter: `conversation_id=eq.${conversationId}`,
-      }, (payload: any) => fetchNewMessage(payload.new.id))
+      }, (payload: any) => {
+        const incomingId: string = payload.new.id
+        if (!seenIds.current.has(incomingId)) fetchNewMessage(incomingId)
+      })
       .subscribe()
 
-    /* Realtime Presence: typing indicators */
     presenceChannel.current = supabase.channel(`typing:${conversationId}`, {
       config: { presence: { key: user?.id ?? '' } },
     })
@@ -63,95 +402,315 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       })
       .subscribe()
 
+    // Realtime: reactions INSERT/DELETE
+    const reactChannel = supabase
+      .channel(`reactions:${conversationId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reactions' }, (payload: any) => {
+        const { message_id, emoji, user_id } = payload.new
+        const key = `${message_id}:${emoji}`
+        if (user_id === user?.id && pendingReactions.current.has(key)) return
+        setReactions(prev => {
+          const cur = { ...(prev[message_id] || {}) }
+          cur[emoji] = (cur[emoji] || 0) + 1
+          return { ...prev, [message_id]: cur }
+        })
+        if (user_id === user?.id) {
+          setMyReactions(prev => {
+            const s = new Set(prev[message_id] ?? [])
+            s.add(emoji)
+            return { ...prev, [message_id]: s }
+          })
+        }
+        if (user_id !== user?.id) triggerEffect(emoji)
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'message_reactions' }, (payload: any) => {
+        const { message_id, emoji, user_id } = payload.old
+        const key = `${message_id}:${emoji}`
+        if (user_id === user?.id && pendingReactions.current.has(key)) return
+        setReactions(prev => {
+          const cur = { ...(prev[message_id] || {}) }
+          cur[emoji] = Math.max(0, (cur[emoji] || 1) - 1)
+          if (cur[emoji] === 0) delete cur[emoji]
+          return { ...prev, [message_id]: cur }
+        })
+        if (user_id === user?.id) {
+          setMyReactions(prev => {
+            const s = new Set(prev[message_id] ?? [])
+            s.delete(emoji)
+            return { ...prev, [message_id]: s }
+          })
+        }
+      })
+      .subscribe()
+
     return () => {
       supabase.removeChannel(msgChannel)
+      supabase.removeChannel(reactChannel)
       if (presenceChannel.current) supabase.removeChannel(presenceChannel.current)
       clearTimeout(typingTimeout.current)
     }
   }, [conversationId])
 
-  useEffect(() => { scrollToBottom() }, [messages])
-
-  /* Keyboard: scroll to bottom when soft keyboard opens */
   useEffect(() => {
-    const vv = window.visualViewport
-    if (!vv) return
-    const onResize = () => scrollToBottom()
-    vv.addEventListener('resize', onResize)
-    return () => vv.removeEventListener('resize', onResize)
+    if (isNearBottom()) scrollToBottom()
+  }, [messages])
+
+  useEffect(() => {
+    const update = () => {
+      requestAnimationFrame(scrollToBottom)
+    }
+    window.visualViewport?.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('scroll', update)
+    window.addEventListener('focusin', update)
+    return () => {
+      window.visualViewport?.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('scroll', update)
+      window.removeEventListener('focusin', update)
+    }
   }, [])
+
+  useEffect(() => {
+    requestAnimationFrame(scrollToBottom)
+  }, [showEmoji])
 
   const fetchMessages = async () => {
     const { data, error } = await supabase
-      .from('messages').select('*, sender:sender_id ( username )')
+      .from('messages').select('*, sender:sender_id ( username, avatar_url )')
       .eq('conversation_id', conversationId).order('created_at', { ascending: true })
     if (!error && data) {
+      data.forEach((m: Message) => seenIds.current.add(m.id))
       setMessages(data)
       setCached(CACHE_KEY(conversationId), data)
+      fetchReactions(data.map((m: Message) => m.id))
     }
     setLoading(false)
   }
 
   const fetchNewMessage = async (messageId: string) => {
+    seenIds.current.add(messageId)
     const { data, error } = await supabase
-      .from('messages').select('*, sender:sender_id ( username )')
+      .from('messages').select('*, sender:sender_id ( username, avatar_url )')
       .eq('id', messageId).single()
     if (!error && data) {
+      // Fire emoji effect for received emoji-only messages
+      if (data.content && data.sender_id !== user?.id && isEmojiOnly(data.content)) {
+        const emoji = getFirstEmoji(data.content)
+        if (emoji) triggerEffect(emoji)
+      }
+
       setMessages(prev => {
-        const without = prev.filter(m => !m._status || m._status === 'sent')
-        const exists = without.some(m => m.id === data.id)
-        const updated = exists ? without : [...without, data]
-        setCached(CACHE_KEY(conversationId), updated)
+        const withoutOptimistic = prev.filter(m => {
+          if (!m._status) return true
+          if (m._status === 'failed') return true
+          return m.id === data.id ? false : !m.id.startsWith('temp-') || m.sender_id !== data.sender_id
+        })
+        const alreadyExists = withoutOptimistic.some(m => m.id === data.id)
+        if (alreadyExists) return withoutOptimistic
+        const updated = [...withoutOptimistic, data]
+        setCached(CACHE_KEY(conversationId), updated.filter(m => !m._status))
         return updated
       })
     }
+  }
+
+  const fetchReactions = async (msgIds: string[]) => {
+    if (!msgIds.length) return
+    const { data } = await supabase
+      .from('message_reactions')
+      .select('message_id, emoji, user_id')
+      .in('message_id', msgIds)
+    if (!data) return
+    const counts: Record<string, Record<string, number>> = {}
+    const mine: Record<string, Set<string>> = {}
+    data.forEach(r => {
+      if (!counts[r.message_id]) counts[r.message_id] = {}
+      counts[r.message_id][r.emoji] = (counts[r.message_id][r.emoji] || 0) + 1
+      if (r.user_id === user?.id) {
+        if (!mine[r.message_id]) mine[r.message_id] = new Set()
+        mine[r.message_id].add(r.emoji)
+      }
+    })
+    setReactions(counts)
+    setMyReactions(mine)
+  }
+
+  const handleReact = async (messageId: string, emoji: string) => {
+    if (!user) return
+    const key = `${messageId}:${emoji}`
+    const now = Date.now()
+    if (now - lastReactTime.current < 500) return
+    if (pendingReactions.current.has(key) || reactDebounce.current.has(key)) return
+    lastReactTime.current = now
+    pendingReactions.current.add(key)
+    reactDebounce.current.add(key)
+    setTimeout(() => reactDebounce.current.delete(key), 700)
+
+    const alreadyReacted = myReactions[messageId]?.has(emoji) ?? false
+
+    setReactions(prev => {
+      const cur = { ...(prev[messageId] || {}) }
+      if (alreadyReacted) {
+        cur[emoji] = Math.max(0, (cur[emoji] || 1) - 1)
+        if (cur[emoji] === 0) delete cur[emoji]
+      } else {
+        cur[emoji] = (cur[emoji] || 0) + 1
+      }
+      return { ...prev, [messageId]: cur }
+    })
+    setMyReactions(prev => {
+      const s = new Set(prev[messageId] ?? [])
+      if (alreadyReacted) s.delete(emoji)
+      else s.add(emoji)
+      return { ...prev, [messageId]: s }
+    })
+
+    if (!alreadyReacted) triggerEffect(emoji)
+    setActivePicker(null)
+
+    try {
+      if (alreadyReacted) {
+        const { error } = await supabase.from('message_reactions')
+          .delete()
+          .match({ message_id: messageId, user_id: user.id, emoji })
+        if (error) throw error
+      } else {
+        const { error } = await supabase.from('message_reactions')
+          .insert({ message_id: messageId, user_id: user.id, emoji })
+        if (error?.code === '23505') {
+          setReactions(prev => {
+            const cur = { ...(prev[messageId] || {}) }
+            cur[emoji] = Math.max(0, (cur[emoji] || 1) - 1)
+            if (cur[emoji] === 0) delete cur[emoji]
+            return { ...prev, [messageId]: cur }
+          })
+        } else if (error) {
+          throw error
+        }
+      }
+    } catch (error: any) {
+      if (!navigator.onLine) {
+        queueReactionRetry({ messageId, userId: user.id, emoji, remove: alreadyReacted })
+      } else if (error?.code !== '23505') {
+        setReactions(prev => {
+          const cur = { ...(prev[messageId] || {}) }
+          if (alreadyReacted) cur[emoji] = (cur[emoji] || 0) + 1
+          else cur[emoji] = Math.max(0, (cur[emoji] || 1) - 1)
+          if (cur[emoji] === 0) delete cur[emoji]
+          return { ...prev, [messageId]: cur }
+        })
+        setMyReactions(prev => {
+          const s = new Set(prev[messageId] ?? [])
+          if (alreadyReacted) s.add(emoji)
+          else s.delete(emoji)
+          return { ...prev, [messageId]: s }
+        })
+      }
+    } finally {
+      setTimeout(() => pendingReactions.current.delete(key), 900)
+    }
+  }
+
+  const handlePressStart = (messageId: string) => {
+    longPressTimer.current = setTimeout(() => setActivePicker(p => p === messageId ? null : messageId), 420)
+  }
+  const handlePressEnd = () => clearTimeout(longPressTimer.current)
+
+  const handleBubbleTap = (messageId: string) => {
+    const now = Date.now()
+    if (now - lastTap.current < 300) {
+      handleReact(messageId, applyTone('❤️', skinTone))
+    } else if (chatPrefs.timestampMode === 'tap') {
+      setVisibleTimestamps(prev => {
+        const next = new Set(prev)
+        if (next.has(messageId)) next.delete(messageId)
+        else next.add(messageId)
+        return next
+      })
+    }
+    lastTap.current = now
   }
 
   const broadcastTyping = (typing: boolean) => {
     presenceChannel.current?.track({ user_id: user?.id, username: user?.email?.split('@')[0], typing })
   }
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setNewMessage(e.target.value)
+  const autoResize = useCallback(() => {
+    const ta = textareaRef.current
+    if (!ta) return
+    ta.style.height = 'auto'
+    ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'
+  }, [])
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setDraft(e.target.value)
+    autoResize()
     broadcastTyping(true)
     clearTimeout(typingTimeout.current)
     typingTimeout.current = setTimeout(() => broadcastTyping(false), 2000)
   }
 
-  const handleSendMessage = async (e?: React.FormEvent<HTMLFormElement>, mediaInfo?: { url: string; type: 'image' | 'video' }) => {
-    if (e) e.preventDefault()
-    const content = newMessage.trim()
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      doSend()
+    }
+  }
+
+  const doSend = async (extra?: { url: string; type: 'image' | 'video' } | { content: string }) => {
+    const mediaInfo = extra && 'url' in extra ? extra : undefined
+    const textOverride = extra && 'content' in extra ? extra.content : undefined
+    const content = textOverride ?? draft.trim()
     if (!user || (!content && !mediaInfo)) return
 
     broadcastTyping(false)
     clearTimeout(typingTimeout.current)
-    setNewMessage('')
+
+    const pendingReply = replyTo
+    if (!textOverride) {
+      setDraft('')
+      if (textareaRef.current) { textareaRef.current.style.height = 'auto' }
+      requestAnimationFrame(() => textareaRef.current?.focus())
+    }
+    setReplyTo(null)
+    requestAnimationFrame(scrollToBottom)
+    setTimeout(scrollToBottom, 50)
+
+    const replyPrefix = pendingReply
+      ? `[↩${pendingReply.id}:${(pendingReply.media_url ? '📎 Media' : pendingReply.content ?? '').slice(0, 60)}]\n`
+      : ''
+    const finalContent = replyPrefix ? replyPrefix + content : content
 
     const tempId = `temp-${Date.now()}`
     const optimistic: Message = {
-      id: tempId,
-      sender_id: user.id,
-      content: content || null,
+      id: tempId, sender_id: user.id,
+      content: finalContent || null,
       media_url: mediaInfo?.url ?? null,
       media_type: mediaInfo?.type ?? null,
       created_at: new Date().toISOString(),
       sender: { username: 'You' },
       _status: 'sending',
     }
-
     setMessages(prev => [...prev, optimistic])
 
-    const { error } = await supabase.from('messages').insert({
+    // Fire emoji effect on send (optimistic — no DB needed)
+    if (content && isEmojiOnly(content)) {
+      const emoji = getFirstEmoji(content)
+      if (emoji) triggerEffect(emoji)
+    }
+
+
+    const { data: inserted, error } = await supabase.from('messages').insert({
       conversation_id: conversationId,
       sender_id: user.id,
-      content: content || null,
+      content: finalContent || null,
       media_url: mediaInfo?.url ?? null,
       media_type: mediaInfo?.type ?? null,
-    })
+    }).select('id').single()
 
     if (error) {
       setMessages(prev => prev.map(m => m.id === tempId ? { ...m, _status: 'failed' } : m))
     } else {
+      if (inserted?.id) seenIds.current.add(inserted.id)
       setMessages(prev => prev.map(m => m.id === tempId ? { ...m, _status: 'sent' } : m))
     }
   }
@@ -182,55 +741,540 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       const { error } = await supabase.storage.from('chat-media').upload(filePath, compressed)
       if (!error) {
         const { data: { publicUrl } } = supabase.storage.from('chat-media').getPublicUrl(filePath)
-        await handleSendMessage(undefined, { url: publicUrl, type: file.type.startsWith('image/') ? 'image' : 'video' })
+        await doSend({ url: publicUrl, type: file.type.startsWith('image/') ? 'image' : 'video' })
       }
     } finally { setUploadingMedia(false) }
   }
 
-  const scrollToBottom = () => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+  const isNearBottom = () => {
+    const el = messagesRef.current
+    if (!el) return true
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 100
   }
 
-  const hasCached = messages.length > 0
+  const scrollToBottom = () => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }
+
+  const insertEmoji = (emoji: string) => {
+    setDraft(prev => prev + emoji)
+    setTimeout(autoResize, 0)
+  }
+
+  const toggleEmojiPanel = () => {
+    if (!showEmoji) {
+      textareaRef.current?.blur()
+      setShowCustomize(false)
+      setShowEmoji(true)
+    } else {
+      setShowEmoji(false)
+      textareaRef.current?.focus()
+    }
+  }
+
+  const initials = (name: string) => name.slice(0, 1).toUpperCase()
+
+  const openContactProfile = async () => {
+    if (!contactUserId) return
+    setShowContactProfile(true)
+    if (!contactProfile) {
+      const { data } = await supabase.from('users').select('*').eq('id', contactUserId).single()
+      if (data) setContactFullProfile(data)
+    }
+  }
+
+  const updatePrefs = (next: Partial<ChatPrefs>) => {
+    setChatPrefs(prev => {
+      const newPrefs = { ...prev, ...next }
+      try { localStorage.setItem(PREF_KEY(conversationId), JSON.stringify(newPrefs)) } catch {}
+      return newPrefs
+    })
+  }
+  const handleCustomWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const wallpaperFile = await compressImage(file)
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setWallpaperStaging(reader.result)
+        setWallpaperPan({ x: 0, y: 0 })
+        setWallpaperZoom(1)
+      }
+    }
+    reader.readAsDataURL(wallpaperFile)
+    e.target.value = ''
+  }
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', height: '100%' }}>
+    <div style={{
+      flex: 1, display: 'flex', flexDirection: 'column',
+      height: '100%',
+      background: 'var(--chat-bg, var(--bg))',
+      overflow: 'hidden',
+      position: 'relative',
+      ['--chat-out' as any]: vibeColor ?? activeTheme.out,
+      ['--accent' as any]: activeTheme.accent,
+      ...(activeInColor.bg ? { ['--chat-in' as any]: activeInColor.bg, ['--chat-in-fg' as any]: activeInColor.fg } : {}),
+      ['--chat-font-size' as any]: FONT_SIZES[chatPrefs.fontSize],
+    }}>
 
-      {/* Header */}
+      {/* ── Header ── */}
       <div style={{
-        padding: '0 1.5rem', height: 52, flexShrink: 0,
-        borderBottom: '1px solid var(--sep-2)',
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        display: 'flex', alignItems: 'center', gap: '0.75rem',
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingLeft: '1rem', paddingRight: '1rem', paddingBottom: 0,
+        height: 'calc(56px + env(safe-area-inset-top))', flexShrink: 0,
         background: 'var(--glass-nav)',
         backdropFilter: 'blur(20px) saturate(180%)',
         WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+        borderBottom: '1px solid var(--sep-2)',
+        zIndex: 10,
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          {onBack && (
-            <button onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-2)', display: 'flex', padding: '0.4rem', borderRadius: 'var(--r-sm)', marginLeft: '-0.4rem' }}>
-              <ChevronLeft size={20} strokeWidth={2} />
-            </button>
-          )}
-          <div style={{ width: 30, height: 30, borderRadius: 'var(--r-sm)', background: 'var(--bg-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '0.85rem', color: 'var(--text-1)' }}>
-            K
+        {onBack && (
+          <button
+            onClick={onBack}
+            style={{
+              background: 'none', border: 'none', cursor: 'pointer',
+              color: 'var(--chat-out, #2563EB)', display: 'flex', alignItems: 'center',
+              padding: '0.35rem', borderRadius: 'var(--r-sm)', marginLeft: '-0.35rem',
+            }}
+          >
+            <ChevronLeft size={22} strokeWidth={2.5} />
+          </button>
+        )}
+
+        {/* Avatar + name — tap to view profile */}
+        <button
+          type="button"
+          onClick={openContactProfile}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: 0, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
+        >
+          <div style={{
+            width: 38, height: 38, borderRadius: '50%',
+            background: 'var(--chat-out, #2563EB)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontWeight: '700', fontSize: '1rem', color: '#fff', flexShrink: 0,
+            overflow: 'hidden',
+          }}>
+            {contact.avatar_url
+              ? <img src={contact.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              : initials(contact.username)
+            }
           </div>
-          <div>
-            <p style={{ margin: 0, fontWeight: '600', fontSize: '0.9rem', color: 'var(--text-1)', letterSpacing: 'var(--tracking)' }}>Kindred Pulse</p>
-            {typingUsers.length > 0 && (
-              <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--text-3)', letterSpacing: '0.01em' }}>
-                {typingUsers[0]} is typing…
-              </p>
-            )}
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ margin: 0, fontWeight: '600', fontSize: '0.95rem', color: 'var(--text-1)', letterSpacing: 'var(--tracking)', lineHeight: 1.2 }}>
+              {contact.username}
+            </p>
+            <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--text-3)', lineHeight: 1.2, marginTop: 1 }}>
+              {typingUsers.length > 0
+                ? <span style={{ color: 'var(--chat-out, #2563EB)' }}>{typingUsers[0]} is typing…</span>
+                : 'tap to view profile'
+              }
+            </p>
           </div>
-        </div>
-        <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', padding: '0.4rem', borderRadius: 'var(--r-sm)' }}>
-          <MoreVertical size={16} strokeWidth={2} />
+        </button>
+        <button
+          type="button"
+          aria-label="Customize chat"
+          onClick={() => { setShowCustomize(v => !v); setShowEmoji(false) }}
+          style={{
+            width: 36, height: 36, borderRadius: '50%',
+            border: '1px solid var(--sep-2)',
+            background: showCustomize ? 'var(--accent-2)' : 'var(--bg-2)',
+            color: showCustomize ? 'var(--chat-out, #2563EB)' : 'var(--text-2)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer', flexShrink: 0,
+          }}
+        >
+          <Palette size={17} strokeWidth={2} />
         </button>
       </div>
 
-      {/* Messages */}
-      <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-        {loading && !hasCached && (
+      {/* ── Messages ── */}
+      <AnimatePresence>
+        {showCustomize && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: 0.16 }}
+            style={{
+              position: 'absolute',
+              top: 'calc(62px + env(safe-area-inset-top))',
+              left: 12,
+              right: 12,
+              zIndex: 40,
+              background: 'var(--glass-modal)',
+              backdropFilter: 'blur(20px) saturate(180%)',
+              WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+              border: '1px solid var(--sep-2)',
+              borderRadius: 18,
+              boxShadow: 'var(--shadow-lg)',
+              padding: '0.875rem',
+              maxHeight: 'calc(var(--vh, 1vh) * 100 - 130px)',
+              overflowY: 'auto',
+              WebkitOverflowScrolling: 'touch',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+              <p style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-1)' }}>Chat style</p>
+              <button onClick={() => setShowCustomize(false)} style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', display: 'flex' }}>
+                <X size={16} />
+              </button>
+            </div>
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem' }}>Theme</p>
+            <div style={{ display: 'flex', gap: '0.55rem', overflowX: 'auto', paddingBottom: '0.75rem' }}>
+              {CHAT_THEMES.map(theme => (
+                <button key={theme.id} type="button" onClick={() => updatePrefs({ theme: theme.id })} aria-label={`Use ${theme.name} theme`} style={{
+                  width: 42, height: 42, borderRadius: '50%', background: theme.preview,
+                  border: chatPrefs.theme === theme.id ? '3px solid var(--text-1)' : '2px solid var(--sep-2)',
+                  cursor: 'pointer', flexShrink: 0, boxShadow: chatPrefs.theme === theme.id ? '0 0 0 3px var(--bg)' : 'none',
+                }} />
+              ))}
+            </div>
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem' }}>Wallpaper</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '0.55rem' }}>
+              {CHAT_WALLPAPERS.map(wallpaper => (
+                <button key={wallpaper.id} type="button" onClick={() => updatePrefs({ wallpaper: wallpaper.id })} aria-label={`Use ${wallpaper.name} wallpaper`} style={{
+                  aspectRatio: '1 / 1', borderRadius: 12, background: wallpaper.preview,
+                  border: chatPrefs.wallpaper === wallpaper.id ? '3px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                  cursor: 'pointer',
+                }} />
+              ))}
+              <button type="button" onClick={() => wallpaperInputRef.current?.click()} aria-label="Upload custom wallpaper" style={{
+                aspectRatio: '1 / 1', borderRadius: 12, border: '1px dashed var(--sep)', background: 'var(--bg-2)',
+                backgroundImage: chatPrefs.customWallpaper ? `url(${chatPrefs.customWallpaper})` : undefined,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                color: chatPrefs.customWallpaper ? '#fff' : 'var(--text-2)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+                boxShadow: chatPrefs.wallpaper === 'custom' ? '0 0 0 3px var(--chat-out, #2563EB) inset' : 'none',
+              }}>
+                <ImageIcon size={18} />
+              </button>
+            </div>
+            {chatPrefs.wallpaper === 'custom' && (
+              <div style={{ marginTop: '0.8rem', display: 'grid', gap: '0.65rem' }}>
+                <div>
+                  <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Fit</p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+                    {[
+                      ['cover', 'Fill'],
+                      ['contain', 'Fit'],
+                      ['repeat', 'Tile'],
+                    ].map(([value, label]) => (
+                      <button key={value} type="button" onClick={() => updatePrefs({ wallpaperFit: value as ChatPrefs['wallpaperFit'] })} style={{
+                        height: 34, borderRadius: 10, border: chatPrefs.wallpaperFit === value ? '1px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                        background: chatPrefs.wallpaperFit === value ? 'var(--accent-2)' : 'var(--bg-2)',
+                        color: chatPrefs.wallpaperFit === value ? 'var(--text-1)' : 'var(--text-2)',
+                        cursor: 'pointer', fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.74rem',
+                      }}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+                {chatPrefs.wallpaperFit !== 'repeat' && (
+                  <div>
+                    <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Position</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+                      {[
+                        ['top', 'Top'],
+                        ['center', 'Center'],
+                        ['bottom', 'Bottom'],
+                      ].map(([value, label]) => (
+                        <button key={value} type="button" onClick={() => updatePrefs({ wallpaperPosition: value as ChatPrefs['wallpaperPosition'] })} style={{
+                          height: 34, borderRadius: 10, border: chatPrefs.wallpaperPosition === value ? '1px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                          background: chatPrefs.wallpaperPosition === value ? 'var(--accent-2)' : 'var(--bg-2)',
+                          color: chatPrefs.wallpaperPosition === value ? 'var(--text-1)' : 'var(--text-2)',
+                          cursor: 'pointer', fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.74rem',
+                        }}>{label}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            {/* ── Bubble Shape ── */}
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Bubble shape</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.4rem' }}>
+              {(Object.keys(BUBBLE_SHAPE_PREVIEWS) as ChatPrefs['bubbleShape'][]).map(shape => {
+                const active = chatPrefs.bubbleShape === shape
+                const previewRadius = shape === 'sharp' ? '6px' : shape === 'pill' ? '999px' : shape === 'tail' ? '14px 14px 2px 14px' : '14px'
+                return (
+                  <button key={shape} type="button" onClick={() => updatePrefs({ bubbleShape: shape })} style={{
+                    height: 44, borderRadius: 10, display: 'flex', flexDirection: 'column',
+                    alignItems: 'center', justifyContent: 'center', gap: 4, cursor: 'pointer',
+                    border: active ? '1px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                    background: active ? 'var(--accent-2)' : 'var(--bg-2)',
+                  }}>
+                    <div style={{
+                      width: 28, height: 14,
+                      background: active ? 'var(--chat-out, #2563EB)' : 'var(--text-3)',
+                      borderRadius: previewRadius,
+                    }} />
+                    <span style={{ fontSize: '0.62rem', fontWeight: 700, color: active ? 'var(--text-1)' : 'var(--text-3)', fontFamily: 'var(--font)' }}>
+                      {BUBBLE_SHAPE_PREVIEWS[shape]}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* ── Their Bubble Color ── */}
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Their bubble</p>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {INCOMING_COLORS.map(ic => {
+                const active = chatPrefs.inColor === ic.id
+                return (
+                  <button key={ic.id || 'default'} type="button" onClick={() => updatePrefs({ inColor: ic.id })}
+                    aria-label={ic.id || 'Default'}
+                    style={{
+                      width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', flexShrink: 0,
+                      background: ic.preview,
+                      border: active ? '3px solid var(--text-1)' : '2px solid var(--sep-2)',
+                      boxShadow: active ? '0 0 0 3px var(--bg)' : 'none',
+                    }}
+                  />
+                )
+              })}
+            </div>
+
+            {/* ── Font Size ── */}
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Text size</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.4rem' }}>
+              {([['sm', 'Aa', '0.75rem'], ['md', 'Aa', '0.875rem'], ['lg', 'Aa', '1rem'], ['xl', 'Aa', '1.15rem']] as const).map(([size, label, fs]) => {
+                const active = chatPrefs.fontSize === size
+                return (
+                  <button key={size} type="button" onClick={() => updatePrefs({ fontSize: size })} style={{
+                    height: 44, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    cursor: 'pointer', fontFamily: 'var(--font)', fontWeight: 700,
+                    fontSize: fs,
+                    border: active ? '1px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                    background: active ? 'var(--accent-2)' : 'var(--bg-2)',
+                    color: active ? 'var(--text-1)' : 'var(--text-2)',
+                  }}>{label}</button>
+                )
+              })}
+            </div>
+
+            {/* ── Bubble Gradient ── */}
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Bubble gradient</p>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {GRADIENT_ENDS.map(g => {
+                const active = chatPrefs.outGradientEnd === g.id
+                const previewBg = g.id
+                  ? `linear-gradient(135deg, ${activeTheme.out}, ${g.id})`
+                  : activeTheme.out
+                return (
+                  <button key={g.id || 'solid'} type="button" onClick={() => updatePrefs({ outGradientEnd: g.id })}
+                    aria-label={g.label}
+                    style={{
+                      width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', flexShrink: 0,
+                      background: previewBg,
+                      border: active ? '3px solid var(--text-1)' : '2px solid var(--sep-2)',
+                      boxShadow: active ? '0 0 0 3px var(--bg)' : 'none',
+                    }}
+                  />
+                )
+              })}
+            </div>
+
+            {/* ── Background Tint ── */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.8rem', marginBottom: '0.45rem' }}>
+              <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', margin: 0 }}>Background tint</p>
+              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--chat-out, #2563EB)', fontFamily: 'var(--font)' }}>
+                {chatPrefs.tintOpacity === 0 ? 'Off' : `${chatPrefs.tintMode === 'dark' ? '● Dark' : '○ Light'} ${chatPrefs.tintOpacity}%`}
+              </span>
+            </div>
+
+            {/* Live preview strip */}
+            <div style={{ position: 'relative', height: 72, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--sep-2)', marginBottom: '0.65rem' }}>
+              <div style={{ position: 'absolute', inset: 0, ...wallpaperStyle, backgroundSize: 'cover', backgroundPosition: 'center' }} />
+              {tintCss && <div style={{ position: 'absolute', inset: 0, background: tintCss }} />}
+              <div style={{ position: 'relative', zIndex: 1, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ alignSelf: 'flex-start', background: activeInColor.bg || 'var(--chat-in, var(--bg-2))', color: activeInColor.fg || 'var(--chat-in-fg, var(--text-1))', borderRadius: '10px 10px 10px 3px', padding: '4px 10px', fontSize: '0.7rem', fontFamily: 'var(--font)', fontWeight: 500, maxWidth: '60%' }}>
+                  Hey! How are you? 👋
+                </div>
+                <div style={{ alignSelf: 'flex-end', background: chatPrefs.outGradientEnd ? `linear-gradient(135deg, ${activeTheme.out}, ${chatPrefs.outGradientEnd})` : activeTheme.out, color: '#fff', borderRadius: '10px 10px 3px 10px', padding: '4px 10px', fontSize: '0.7rem', fontFamily: 'var(--font)', fontWeight: 500, maxWidth: '60%' }}>
+                  Looking great! ✨
+                </div>
+              </div>
+            </div>
+
+            {/* Mode: Off / Dark / Light */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem', marginBottom: '0.6rem' }}>
+              {([['off', 'Off'], ['dark', '● Dark'], ['light', '○ Light']] as const).map(([mode, label]) => {
+                const active = mode === 'off' ? chatPrefs.tintOpacity === 0 : chatPrefs.tintMode === mode && chatPrefs.tintOpacity > 0
+                return (
+                  <button key={mode} type="button"
+                    onClick={() => {
+                      if (mode === 'off') {
+                        updatePrefs({ tintOpacity: 0 })
+                      } else {
+                        updatePrefs({ tintMode: mode, tintOpacity: chatPrefs.tintOpacity === 0 ? 25 : chatPrefs.tintOpacity })
+                      }
+                    }}
+                    style={{
+                      height: 34, borderRadius: 10, cursor: 'pointer',
+                      fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.74rem',
+                      border: active ? '1px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                      background: active ? 'var(--accent-2)' : 'var(--bg-2)',
+                      color: active ? 'var(--text-1)' : 'var(--text-2)',
+                    }}
+                  >{label}</button>
+                )
+              })}
+            </div>
+
+            {/* Opacity slider */}
+            <input
+              type="range" min={0} max={60} step={5}
+              value={chatPrefs.tintOpacity}
+              onChange={e => updatePrefs({
+                tintOpacity: parseInt(e.target.value),
+                ...(chatPrefs.tintOpacity === 0 && parseInt(e.target.value) > 0 ? {} : {}),
+              })}
+              className="chat-tint-slider"
+              style={{
+                width: '100%',
+                background: chatPrefs.tintOpacity > 0
+                  ? `linear-gradient(to right, var(--chat-out, #2563EB) 0%, var(--chat-out, #2563EB) ${(chatPrefs.tintOpacity / 60) * 100}%, var(--sep-2) ${(chatPrefs.tintOpacity / 60) * 100}%, var(--sep-2) 100%)`
+                  : 'var(--sep-2)',
+              }}
+            />
+
+            {/* ── Timestamps ── */}
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Timestamps</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+              {([['always', 'Always'], ['tap', 'On tap'], ['hide', 'Hidden']] as const).map(([mode, label]) => {
+                const active = chatPrefs.timestampMode === mode
+                return (
+                  <button key={mode} type="button" onClick={() => updatePrefs({ timestampMode: mode })} style={{
+                    height: 34, borderRadius: 10, cursor: 'pointer',
+                    fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.74rem',
+                    border: active ? '1px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                    background: active ? 'var(--accent-2)' : 'var(--bg-2)',
+                    color: active ? 'var(--text-1)' : 'var(--text-2)',
+                  }}>{label}</button>
+                )
+              })}
+            </div>
+
+            {/* ── Skin Tone ── */}
+            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Reaction skin tone</p>
+            <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => { setSkinTone(''); localStorage.setItem('cx:skin-tone', '') }}
+                style={{
+                  width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', flexShrink: 0,
+                  background: 'linear-gradient(135deg,#FFDBB4,#C68642,#4A2912)',
+                  border: skinTone === '' ? '3px solid var(--text-1)' : '2px solid var(--sep-2)',
+                  boxShadow: skinTone === '' ? '0 0 0 3px var(--bg)' : 'none',
+                  fontSize: '0.7rem', fontFamily: 'var(--font)', fontWeight: 700, color: '#fff',
+                }}
+                aria-label="Default skin tone"
+              />
+              {SKIN_TONE_MODS.map(tone => (
+                <button key={tone} type="button"
+                  onClick={() => { setSkinTone(tone); localStorage.setItem('cx:skin-tone', tone) }}
+                  className="native-emoji"
+                  style={{
+                    width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', flexShrink: 0,
+                    fontSize: '1.25rem', lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: 'none', border: skinTone === tone ? '3px solid var(--text-1)' : '2px solid var(--sep-2)',
+                    boxShadow: skinTone === tone ? '0 0 0 3px var(--bg)' : 'none',
+                  }}
+                  aria-label={`Skin tone ${tone}`}
+                >{'👍' + tone}</button>
+              ))}
+            </div>
+
+            {/* ── Vibe Mode ── */}
+            {profile?.alias_name && (
+              <>
+                <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Identity</p>
+                <button
+                  type="button"
+                  onClick={() => updatePrefs({ vibeMode: !chatPrefs.vibeMode })}
+                  style={{
+                    width: '100%', height: 44, borderRadius: 12, cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0 0.875rem',
+                    border: chatPrefs.vibeMode ? '1px solid var(--chat-out, #2563EB)' : '1px solid var(--sep-2)',
+                    background: chatPrefs.vibeMode ? 'var(--accent-2)' : 'var(--bg-2)',
+                    transition: 'all 0.18s',
+                  }}
+                >
+                  <div style={{
+                    width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
+                    background: deriveAliasColor(profile.alias_name),
+                    boxShadow: chatPrefs.vibeMode ? `0 0 8px ${deriveAliasColor(profile.alias_name)}80` : 'none',
+                  }} />
+                  <div style={{ flex: 1, textAlign: 'left' }}>
+                    <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-1)', fontFamily: 'var(--font)' }}>
+                      {chatPrefs.vibeMode ? 'Alias vibe on' : 'Use alias identity'}
+                    </p>
+                    <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--text-3)', fontFamily: 'var(--font)' }}>
+                      {profile.alias_name}
+                    </p>
+                  </div>
+                  <div style={{
+                    width: 36, height: 20, borderRadius: 99, flexShrink: 0,
+                    background: chatPrefs.vibeMode ? 'var(--chat-out, #2563EB)' : 'var(--sep)',
+                    position: 'relative', transition: 'background 0.2s',
+                  }}>
+                    <div style={{
+                      position: 'absolute', top: 2,
+                      left: chatPrefs.vibeMode ? 18 : 2,
+                      width: 16, height: 16, borderRadius: '50%', background: '#fff',
+                      transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
+                    }} />
+                  </div>
+                </button>
+              </>
+            )}
+
+            <input ref={wallpaperInputRef} type="file" accept="image/*" onChange={handleCustomWallpaper} style={{ display: 'none' }} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Wallpaper layer — absolutely positioned so it never scrolls with messages */}
+      <div style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+        <div
+          className={wallpaperEntry.animClass}
+          style={{
+            position: 'absolute', inset: 0, zIndex: 0,
+            ...(wallpaperEntry.animClass ? {} : {
+              ...wallpaperStyle,
+              backgroundSize: chatPrefs.wallpaper === 'custom'
+                ? (chatPrefs.wallpaperFit === 'repeat' ? 'auto' : chatPrefs.wallpaperFit)
+                : 'cover',
+              backgroundPosition: chatPrefs.wallpaper === 'custom' ? chatPrefs.wallpaperPosition : 'center',
+              backgroundRepeat: chatPrefs.wallpaper === 'custom' && chatPrefs.wallpaperFit === 'repeat' ? 'repeat' : 'no-repeat',
+            }),
+          }}
+        />
+        {tintCss && (
+          <div style={{ position: 'absolute', inset: 0, zIndex: 1, background: tintCss, pointerEvents: 'none' }} />
+        )}
+        <div
+          ref={messagesRef}
+          onClick={() => {
+            if (showEmoji) { setShowEmoji(false); textareaRef.current?.focus() }
+            if (activePicker) setActivePicker(null)
+            if (showCustomize) setShowCustomize(false)
+          }}
+          style={{
+            position: 'relative', zIndex: 2,
+            height: '100%', overflowY: 'auto', overflowX: 'hidden',
+            padding: '0.75rem 0.875rem',
+            display: 'flex', flexDirection: 'column', gap: 0,
+            WebkitOverflowScrolling: 'touch',
+          }}
+        >
+        {loading && messages.length === 0 && (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}>
             <div className="loading-spinner" />
           </div>
@@ -238,133 +1282,690 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
         {messages.map((msg, idx) => {
           const isMe = msg.sender_id === user?.id
-          const showSender = idx === 0 || messages[idx - 1].sender_id !== msg.sender_id
+          const prev = messages[idx - 1]
+          const next = messages[idx + 1]
+          const isFirst = !prev || prev.sender_id !== msg.sender_id
+          const isLast = !next || next.sender_id !== msg.sender_id
           const isFailed = msg._status === 'failed'
+          const isSending = msg._status === 'sending'
+
+          // Parse reply prefix
+          let replyPreview: { excerpt: string } | null = null
+          let displayContent = msg.content
+          if (msg.content?.startsWith('[↩')) {
+            const m = msg.content.match(/^\[↩[^:]*:([^\]]*)\]\n?/)
+            if (m) { replyPreview = { excerpt: m[1] }; displayContent = msg.content.slice(m[0].length) }
+          }
+          const msgIsEmojiOnly = !!displayContent && isEmojiOnly(displayContent)
+
+          const br = getBubbleRadius(chatPrefs.bubbleShape, isMe, isLast)
 
           return (
-            <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: '0.2rem' }}>
-              {!isMe && showSender && (
-                <span style={{ fontSize: '0.7rem', fontWeight: '600', color: 'var(--text-3)', marginBottom: '0.2rem', marginLeft: '0.25rem' }}>
-                  {msg.sender.username}
-                </span>
+            <React.Fragment key={msg.id}>
+              {needsSep(msg, prev) && (
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  margin: '0.875rem 0 0.625rem',
+                }}>
+                  <span style={{
+                    fontSize: '0.7rem', fontWeight: '600', color: 'var(--text-3)',
+                    background: 'var(--bg-2)', padding: '0.2rem 0.65rem',
+                    borderRadius: 99, border: '1px solid var(--sep-2)',
+                    letterSpacing: '0.02em',
+                  }}>
+                    {formatDateSep(msg.created_at)}
+                  </span>
+                </div>
               )}
-              <motion.div {...messagePop} style={{
-                maxWidth: '72%', padding: '0.6rem 0.9rem',
-                borderRadius: isMe ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
-                background: isFailed ? 'transparent' : isMe ? 'var(--bg-4)' : 'var(--bg-2)',
-                color: 'var(--text-1)',
-                fontSize: '0.9rem', lineHeight: '1.5', fontWeight: '400',
-                border: isFailed ? '1px solid var(--red)' : isMe ? 'none' : '1px solid var(--sep-2)',
-                opacity: msg._status === 'sending' ? 0.65 : 1,
-                transition: 'opacity 0.2s ease',
+
+              <div style={{
+                display: 'flex', alignItems: 'flex-end', gap: '0.375rem',
+                flexDirection: isMe ? 'row-reverse' : 'row',
+                marginBottom: reactions[msg.id] && Object.keys(reactions[msg.id]).length > 0 ? '0.125rem' : isLast ? '0.5rem' : '0.125rem',
               }}>
-                {msg.media_url && (
-                  <div style={{ marginBottom: msg.content ? '0.5rem' : 0, borderRadius: 10, overflow: 'hidden' }}>
-                    {msg.media_type === 'image'
-                      ? <ProgressiveImage src={msg.media_url} borderRadius={10} />
-                      : <video src={msg.media_url} controls style={{ width: '100%', display: 'block' }} />}
+                {/* Avatar placeholder for received (maintains alignment) */}
+                {!isMe && (
+                  <div style={{ width: 28, flexShrink: 0, alignSelf: 'flex-end' }}>
+                    {isLast && (
+                      <div style={{
+                        width: 28, height: 28, borderRadius: '50%',
+                        background: 'linear-gradient(135deg, var(--bg-4) 0%, var(--bg-3) 100%)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontSize: '0.65rem', fontWeight: '700', color: 'var(--text-2)',
+                        border: '1px solid var(--sep-2)',
+                        overflow: 'hidden',
+                      }}>
+                        {msg.sender.avatar_url
+                          ? <img src={msg.sender.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          : initials(msg.sender.username)
+                        }
+                      </div>
+                    )}
                   </div>
                 )}
-                {msg.content}
 
-                {/* Timestamp + status */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.3rem', marginTop: '0.2rem' }}>
-                  <span style={{ fontSize: '0.6rem', opacity: 0.4, fontWeight: '500' }}>
-                    {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                  {isMe && (
-                    isFailed
-                      ? <AlertCircle size={11} color="var(--red)" style={{ cursor: 'pointer' }} onClick={() => retryMessage(msg)} />
-                      : msg._status === 'sending'
-                        ? <Check size={11} color="var(--text-4)" />
-                        : <CheckCheck size={11} color="var(--text-3)" />
+                {/* Bubble + picker wrapper */}
+                <div style={{ position: 'relative', maxWidth: '75%', overflow: 'visible' }}>
+                  {/* Reply swipe arrow */}
+                  <div style={{
+                    position: 'absolute', left: -26, top: '50%',
+                    transform: 'translateY(-50%)',
+                    opacity: swipingMsg?.id === msg.id ? Math.min((swipingMsg.dx) / 60, 1) : 0,
+                    transition: swipingMsg?.id === msg.id ? 'none' : 'opacity 0.2s',
+                    color: 'var(--chat-out, #2563EB)', pointerEvents: 'none',
+                  }}>
+                    <Reply size={15} strokeWidth={2} />
+                  </div>
+
+                  {/* Quick reaction picker */}
+                  <AnimatePresence>
+                    {activePicker === msg.id && (
+                      <motion.div
+                        className="reaction-picker"
+                        initial={{ opacity: 0, scale: 0.8, x: '-50%', y: 4 }}
+                        animate={{ opacity: 1, scale: 1, x: '-50%', y: 0 }}
+                        exit={{ opacity: 0, scale: 0.8, x: '-50%', y: 4 }}
+                        transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
+                        onClick={e => e.stopPropagation()}
+                      >
+                        {QUICK_EMOJIS.map(e => (
+                          <motion.button
+                            key={e}
+                            type="button"
+                            whileTap={{ scale: 0.9 }}
+                            onClick={() => handleReact(msg.id, applyTone(e, skinTone))}
+                            className={`reaction-picker-btn native-emoji${myReactions[msg.id]?.has(e) ? ' reacted' : ''}`}
+                          >
+                            {e}
+                          </motion.button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                <div style={{
+                  transform: swipingMsg?.id === msg.id ? `translateX(${swipingMsg.dx}px)` : undefined,
+                  transition: swipingMsg?.id === msg.id ? 'none' : 'transform 0.25s cubic-bezier(0.2,0,0,1)',
+                }}>
+                <motion.div
+                  {...messagePop}
+                  onTouchStart={(e) => {
+                    handlePressStart(msg.id)
+                    didSwipe.current = false
+                    swipeTouchStart.current = { id: msg.id, x: e.touches[0].clientX, y: e.touches[0].clientY }
+                  }}
+                  onTouchMove={(e) => {
+                    if (!swipeTouchStart.current || swipeTouchStart.current.id !== msg.id) return
+                    const dx = e.touches[0].clientX - swipeTouchStart.current.x
+                    const dy = Math.abs(e.touches[0].clientY - swipeTouchStart.current.y)
+                    if (dy > 15) { swipeTouchStart.current = null; setSwipingMsg(null); return }
+                    if (dx > 5) {
+                      e.stopPropagation()
+                      setSwipingMsg({ id: msg.id, dx: Math.min(dx, 80) })
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    handlePressEnd()
+                    const wasSwipe = swipingMsg?.id === msg.id && (swipingMsg?.dx ?? 0) >= 60
+                    if (swipingMsg?.id === msg.id) setSwipingMsg(null)
+                    swipeTouchStart.current = null
+                    if (wasSwipe) { didSwipe.current = true; setReplyTo(msg) }
+                    else handleBubbleTap(msg.id)
+                  }}
+                  onTouchCancel={() => { handlePressEnd(); setSwipingMsg(null); swipeTouchStart.current = null }}
+                  style={{
+                    padding: msg.media_url && !msg.content ? '0.25rem' : '0.625rem 0.875rem',
+                    borderRadius: br,
+                    background: isFailed
+                      ? 'transparent'
+                      : isMe
+                        ? chatPrefs.outGradientEnd
+                          ? `linear-gradient(135deg, var(--chat-out, #2563EB), ${chatPrefs.outGradientEnd})`
+                          : 'var(--chat-out, #2563EB)'
+                        : 'var(--chat-in, var(--bg-2))',
+                    color: isMe ? 'var(--chat-out-fg, #fff)' : 'var(--chat-in-fg, var(--text-1))',
+                    fontSize: 'var(--chat-font-size, 0.925rem)', lineHeight: '1.45', fontWeight: '400',
+                    border: isFailed
+                      ? '1px solid var(--red)'
+                      : 'none',
+                    opacity: isSending ? 0.6 : 1,
+                    transition: 'opacity 0.2s',
+                    wordBreak: 'break-word',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
+                  }}
+                >
+                  {/* Sender name for received (first in group) */}
+                  {!isMe && isFirst && (
+                    <p style={{
+                      margin: '0 0 0.15rem', fontSize: '0.72rem',
+                      fontWeight: '700', color: 'var(--chat-out, #2563EB)', lineHeight: 1,
+                    }}>
+                      {msg.sender.username}
+                    </p>
                   )}
-                </div>
-              </motion.div>
+
+                  {/* Reply quote */}
+                  {replyPreview && (
+                    <div style={{
+                      borderLeft: '2px solid rgba(255,255,255,0.45)',
+                      paddingLeft: '0.5rem', marginBottom: '0.3rem',
+                      opacity: 0.75,
+                    }}>
+                      <p style={{ margin: 0, fontSize: '0.72rem', color: 'inherit', fontFamily: 'var(--font)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 180 }}>
+                        {replyPreview.excerpt}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Media */}
+                  {msg.media_url && (
+                    <div style={{ marginBottom: displayContent ? '0.4rem' : 0, borderRadius: 12, overflow: 'hidden' }}>
+                      {msg.media_type === 'image'
+                        ? <ProgressiveImage src={msg.media_url} borderRadius={12} />
+                        : <video src={msg.media_url} controls style={{ width: '100%', display: 'block', borderRadius: 12 }} />}
+                    </div>
+                  )}
+
+                  {displayContent && (
+                    <span style={{
+                      fontFamily: 'var(--emoji-font)',
+                      fontSize: msgIsEmojiOnly ? '2.4rem' : 'inherit',
+                      lineHeight: msgIsEmojiOnly ? '2.6rem' : 'inherit',
+                      display: msgIsEmojiOnly ? 'block' : 'inline',
+                    }}>
+                      {displayContent}
+                    </span>
+                  )}
+
+                  {/* Time + status row */}
+                  {(() => {
+                    const showTime = chatPrefs.timestampMode === 'always' ||
+                      (chatPrefs.timestampMode === 'tap' && visibleTimestamps.has(msg.id))
+                    if (!showTime && !isMe) return null
+                    return (
+                      <div style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
+                        gap: '0.25rem', marginTop: showTime ? '0.2rem' : '0.1rem',
+                      }}>
+                        {showTime && (
+                          <span style={{ fontSize: '0.62rem', opacity: isMe ? 0.75 : 0.45, fontWeight: '500', whiteSpace: 'nowrap' }}>
+                            {formatTime(msg.created_at)}
+                          </span>
+                        )}
+                        {isMe && (
+                          isFailed
+                            ? <AlertCircle size={12} color="var(--red)" style={{ cursor: 'pointer', flexShrink: 0 }} onClick={() => retryMessage(msg)} />
+                            : isSending
+                              ? <Check size={12} color="rgba(255,255,255,0.6)" style={{ flexShrink: 0 }} />
+                              : <CheckCheck size={12} color="rgba(255,255,255,0.85)" style={{ flexShrink: 0 }} />
+                        )}
+                      </div>
+                    )
+                  })()}
+                </motion.div>
+
+                {/* Reaction pills */}
+                {reactions[msg.id] && Object.keys(reactions[msg.id]).length > 0 && (
+                  <div style={{
+                    display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4,
+                    justifyContent: isMe ? 'flex-end' : 'flex-start',
+                  }}>
+                    {Object.entries(reactions[msg.id]).map(([emoji, count]) => (
+                      <motion.button
+                        key={emoji}
+                        type="button"
+                        whileTap={{ scale: 0.9 }}
+                        onClick={e => { e.stopPropagation(); handleReact(msg.id, emoji) }}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          cursor: 'pointer',
+                          background: 'var(--bg-3)',
+                          border: myReactions[msg.id]?.has(emoji) ? '1px solid var(--accent)' : '1px solid transparent',
+                          transform: myReactions[msg.id]?.has(emoji) ? 'scale(1.05)' : 'scale(1)',
+                          transition: 'all 0.15s ease',
+                          display: 'flex', gap: 3, alignItems: 'center',
+                          fontFamily: 'var(--emoji-font)',
+                          fontSize: '0.88rem',
+                          opacity: myReactions[msg.id]?.has(emoji) ? 1 : 0.8,
+                        }}
+                      >
+                        <span className="native-emoji">{emoji}</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontFamily: 'var(--font)', fontWeight: '600' }}>{count}</span>
+                      </motion.button>
+                    ))}
+                  </div>
+                )}
+                </div>{/* closes swipe transform wrapper */}
+                </div>{/* closes bubble+picker wrapper */}
+              </div>{/* closes row */}
 
               {isFailed && (
-                <button onClick={() => retryMessage(msg)} style={{
-                  background: 'none', border: 'none', cursor: 'pointer',
-                  color: 'var(--red)', fontSize: '0.7rem', marginTop: '0.2rem',
-                  fontFamily: 'var(--font)', display: 'flex', alignItems: 'center', gap: '0.25rem',
-                }}>
-                  <AlertCircle size={11} /> Tap to retry
-                </button>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.375rem' }}>
+                  <button onClick={() => retryMessage(msg)} style={{
+                    background: 'none', border: 'none', cursor: 'pointer',
+                    color: 'var(--red)', fontSize: '0.72rem', fontFamily: 'var(--font)',
+                    display: 'flex', alignItems: 'center', gap: '0.25rem', padding: 0,
+                  }}>
+                    <AlertCircle size={11} /> Tap to retry
+                  </button>
+                </div>
               )}
-            </div>
+            </React.Fragment>
           )
         })}
+
+        {/* Scroll anchor */}
+        <div ref={bottomRef} style={{ flexShrink: 0, height: 1 }} />
+
+        {/* Typing dots */}
+        {typingUsers.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.375rem', marginBottom: '0.5rem' }}>
+            <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--bg-3)', flexShrink: 0 }} />
+            <div style={{
+              background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+              borderRadius: '18px 18px 18px 4px',
+              padding: '0.6rem 0.875rem', display: 'flex', gap: '0.25rem', alignItems: 'center',
+            }}>
+              {[0, 1, 2].map(i => (
+                <div key={i} style={{
+                  width: 6, height: 6, borderRadius: '50%',
+                  background: 'var(--text-3)',
+                  animation: `typingDot 1.4s ease-in-out ${i * 0.2}s infinite`,
+                }} />
+              ))}
+            </div>
+          </div>
+        )}
+        </div>
       </div>
 
-      {/* Input */}
-      <div style={{ padding: '1rem 1.5rem 1.25rem', background: 'var(--bg)', borderTop: '1px solid var(--sep-2)', flexShrink: 0 }}>
-        <form
-          onSubmit={handleSendMessage}
-          style={{
-            display: 'flex', alignItems: 'center', gap: '0.5rem',
-            background: 'var(--bg-2)', padding: '0.5rem 0.5rem 0.5rem 1rem',
-            borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)',
-            transition: 'border-color var(--t-fast)',
-          }}
-          onFocus={e => e.currentTarget.style.borderColor = 'var(--sep)'}
-          onBlur={e => e.currentTarget.style.borderColor = 'var(--sep-2)'}
-        >
-          <div style={{ display: 'flex', gap: '0.125rem', flexShrink: 0 }}>
-            <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept="image/*,video/*" style={{ display: 'none' }} />
-            <MediaBtn onClick={() => fileInputRef.current?.click()} disabled={uploadingMedia} aria-label="Attach">
-              {uploadingMedia ? <div className="loading-spinner" style={{ width: 14, height: 14, borderWidth: 1.5 }} /> : <Image size={16} strokeWidth={2} />}
-            </MediaBtn>
-            <MediaBtn onClick={() => fileInputRef.current?.click()} disabled={uploadingMedia} aria-label="Video">
-              <Video size={16} strokeWidth={2} />
-            </MediaBtn>
-          </div>
-
-          <input
-            placeholder="Message…"
-            value={newMessage}
-            onChange={handleInputChange}
+      {/* ── Emoji Picker ── */}
+      <AnimatePresence>
+        {showEmoji && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 260, opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
             style={{
-              flex: 1, background: 'none', border: 'none', padding: '0.5rem 0',
-              fontSize: '0.9rem', fontWeight: '400', outline: 'none',
-              color: 'var(--text-1)', fontFamily: 'var(--font)',
-              letterSpacing: 'var(--tracking)',
-            }}
-          />
-
-          <button
-            type="submit"
-            disabled={!newMessage.trim()}
-            style={{
-              width: 38, height: 38, borderRadius: 'var(--r-pill)', flexShrink: 0,
-              background: newMessage.trim() ? 'var(--accent)' : 'var(--bg-3)',
-              color: newMessage.trim() ? 'var(--accent-fg)' : 'var(--text-3)',
-              border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              cursor: !newMessage.trim() ? 'default' : 'pointer',
-              transition: 'background var(--t-fast)',
+              flexShrink: 0, overflow: 'hidden',
+              background: 'var(--bg-1)', borderTop: '1px solid var(--sep-2)',
             }}
           >
-            <Send size={16} strokeWidth={2} />
+            {/* Tabs */}
+            <div style={{ display: 'flex', borderBottom: '1px solid var(--sep-2)' }}>
+              {EMOJI_TABS.map((tab, i) => (
+                <button key={i} onClick={() => setEmojiTab(i)} className="native-emoji" style={{
+                  flex: 1, padding: '0.5rem', fontSize: '1.2rem',
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  borderBottom: emojiTab === i ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
+                  transition: 'border-color 0.15s',
+                }}>{tab.icon}</button>
+              ))}
+              {/* Sticker tab */}
+              <button onClick={() => setEmojiTab(EMOJI_TABS.length)} className="native-emoji" style={{
+                flex: 1, padding: '0.5rem', fontSize: '1.2rem',
+                background: 'none', border: 'none', cursor: 'pointer',
+                borderBottom: emojiTab === EMOJI_TABS.length ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
+                transition: 'border-color 0.15s',
+              }}>🎴</button>
+              <button onClick={() => { setShowEmoji(false); textareaRef.current?.focus() }} style={{
+                padding: '0 0.75rem', background: 'none', border: 'none',
+                cursor: 'pointer', color: 'var(--text-3)', display: 'flex', alignItems: 'center',
+              }}><X size={16} /></button>
+            </div>
+
+            {emojiTab === EMOJI_TABS.length ? (
+              /* ── Sticker Packs ── */
+              <div style={{ height: 218, display: 'flex', flexDirection: 'column' }}>
+                {/* Pack selector */}
+                <div style={{ display: 'flex', gap: '0.4rem', padding: '0.4rem 0.5rem', borderBottom: '1px solid var(--sep-2)', flexShrink: 0 }}>
+                  {STICKER_PACKS.map((pack, i) => (
+                    <button key={pack.id} onClick={() => setStickerPackIdx(i)} className="native-emoji" style={{
+                      fontSize: '1.1rem', padding: '0.3rem 0.55rem', borderRadius: 8,
+                      background: stickerPackIdx === i ? 'var(--accent-2)' : 'none',
+                      border: stickerPackIdx === i ? '1px solid var(--chat-out, #2563EB)' : '1px solid transparent',
+                      cursor: 'pointer',
+                    }}>{pack.icon} <span style={{ fontSize: '0.65rem', fontFamily: 'var(--font)', fontWeight: 700, color: 'var(--text-2)', marginLeft: 3 }}>{pack.name}</span></button>
+                  ))}
+                </div>
+                {/* Sticker grid */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 2, padding: '0.3rem', overflowY: 'auto', flex: 1, WebkitOverflowScrolling: 'touch' }}>
+                  {STICKER_PACKS[stickerPackIdx].stickers.map((s, i) => (
+                    <button key={i} onClick={() => { setShowEmoji(false); doSend({ content: s }) }} className="native-emoji" style={{
+                      fontSize: '1.9rem', lineHeight: 1.2, padding: '0.45rem',
+                      background: 'none', border: 'none', cursor: 'pointer',
+                      borderRadius: 10, transition: 'background 0.1s',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
+                    onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                    >{s}</button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* ── Emoji grid ── */
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 0, padding: '0.25rem', overflowY: 'auto', height: 218, WebkitOverflowScrolling: 'touch' }}>
+                {EMOJI_TABS[emojiTab].emojis.map((emoji, i) => (
+                  <button key={i} onClick={() => insertEmoji(emoji)} className="native-emoji" style={{
+                    fontSize: '1.5rem', lineHeight: 1, padding: '0.35rem',
+                    background: 'none', border: 'none', cursor: 'pointer',
+                    borderRadius: 8, transition: 'background 0.1s',
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                  >{emoji}</button>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Reply Bar ── */}
+      {replyTo && (
+        <div style={{
+          flexShrink: 0,
+          background: 'var(--bg-2)',
+          borderTop: '1px solid var(--sep-2)',
+          borderLeft: '3px solid var(--chat-out, #2563EB)',
+          padding: '0.35rem 0.75rem 0.35rem 0.875rem',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem',
+        }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: '0.68rem', fontWeight: 700, color: 'var(--chat-out, #2563EB)', fontFamily: 'var(--font)' }}>
+              {replyTo.sender_id === user?.id ? 'You' : replyTo.sender.username}
+            </p>
+            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-2)', fontFamily: 'var(--font)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {replyTo.media_url ? '📎 Media' : replyTo.content?.replace(/^\[↩[^\]]*\]\n?/, '').slice(0, 60)}
+            </p>
+          </div>
+          <button type="button" onClick={() => setReplyTo(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: '0.2rem', display: 'flex', flexShrink: 0 }}>
+            <X size={16} />
           </button>
-        </form>
+        </div>
+      )}
+
+      {/* ── Input Bar ── */}
+      <div style={{
+        flexShrink: 0, background: 'var(--bg)',
+        borderTop: '1px solid var(--sep-2)',
+        padding: '0.5rem 0.75rem',
+        paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))',
+      }}>
+        <div style={{
+          display: 'flex', alignItems: 'flex-end', gap: '0.5rem',
+        }}>
+          {/* Emoji button */}
+          <button
+            type="button"
+            onClick={toggleEmojiPanel}
+            style={{
+              background: 'none', border: 'none', cursor: 'pointer',
+              color: showEmoji ? 'var(--chat-out, #2563EB)' : 'var(--text-3)',
+              padding: '0.4rem', display: 'flex', alignItems: 'center',
+              flexShrink: 0, transition: 'color 0.15s',
+              marginBottom: 2,
+            }}
+          >
+            <Smile size={22} strokeWidth={1.75} />
+          </button>
+
+          {/* Text bubble */}
+          <div style={{
+            flex: 1, background: 'var(--bg-2)',
+            border: '1px solid var(--sep-2)',
+            borderRadius: 22, padding: '0.5rem 0.875rem',
+            display: 'flex', alignItems: 'flex-end', gap: '0.5rem',
+            transition: 'border-color 0.15s',
+          }}>
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              placeholder="Message…"
+              value={draft}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              onFocus={() => setShowEmoji(false)}
+              style={{
+                flex: 1, background: 'none', border: 'none', resize: 'none',
+                padding: 0, outline: 'none', fontSize: '1rem', fontWeight: '400',
+                color: 'var(--text-1)', fontFamily: 'var(--font)',
+                letterSpacing: 'var(--tracking)', lineHeight: 1.45,
+                maxHeight: 120, overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
+              }}
+            />
+            {/* Attach inside bubble */}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingMedia}
+              style={{
+                background: 'none', border: 'none', cursor: uploadingMedia ? 'default' : 'pointer',
+                color: 'var(--text-3)', display: 'flex', alignItems: 'center',
+                padding: 0, flexShrink: 0, opacity: uploadingMedia ? 0.4 : 1,
+                marginBottom: 1,
+              }}
+            >
+              {uploadingMedia
+                ? <div className="loading-spinner" style={{ width: 18, height: 18, borderWidth: 2 }} />
+                : <Paperclip size={18} strokeWidth={1.75} />
+              }
+            </button>
+          </div>
+
+          {/* Send / Mic button */}
+          <button
+            type="button"
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => { if (draft.trim()) doSend() }}
+            style={{
+              width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
+              background: draft.trim() ? 'var(--chat-out, #2563EB)' : 'var(--bg-3)',
+              color: draft.trim() ? '#fff' : 'var(--text-3)',
+              border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              cursor: 'pointer',
+              transition: 'background 0.18s, color 0.18s',
+              boxShadow: draft.trim() ? '0 2px 8px rgba(42,171,238,0.35)' : 'none',
+            }}
+          >
+            {draft.trim() ? <Send size={18} strokeWidth={2} /> : <Mic size={18} strokeWidth={1.75} />}
+          </button>
+        </div>
+
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleFileUpload}
+          accept="image/*,video/*"
+          style={{ display: 'none' }}
+        />
       </div>
+
+      {/* ── Wallpaper Preview Modal ── */}
+      <AnimatePresence>
+        {wallpaperStaging && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            style={{ position: 'absolute', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', background: '#000', overflow: 'hidden' }}
+          >
+            {/* Draggable preview */}
+            <div
+              style={{ flex: 1, position: 'relative', overflow: 'hidden', cursor: 'grab', userSelect: 'none' }}
+              onWheel={e => {
+                setWallpaperZoom(z => Math.max(0.5, Math.min(z - e.deltaY * 0.005, 4)))
+              }}
+              onMouseDown={e => { wallpaperPanStart.current = { x: e.clientX, y: e.clientY, ox: wallpaperPan.x, oy: wallpaperPan.y } }}
+              onMouseMove={e => {
+                if (!wallpaperPanStart.current || wallpaperPanStart.current.dist) return
+                setWallpaperPan({ x: wallpaperPanStart.current.ox + e.clientX - wallpaperPanStart.current.x, y: wallpaperPanStart.current.oy + e.clientY - wallpaperPanStart.current.y })
+              }}
+              onMouseUp={() => { wallpaperPanStart.current = null }}
+              onMouseLeave={() => { wallpaperPanStart.current = null }}
+              onTouchStart={e => {
+                if (e.touches.length === 2) {
+                  const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY)
+                  wallpaperPanStart.current = { x: 0, y: 0, ox: wallpaperPan.x, oy: wallpaperPan.y, dist, oz: wallpaperZoom }
+                } else {
+                  const t = e.touches[0]
+                  wallpaperPanStart.current = { x: t.clientX, y: t.clientY, ox: wallpaperPan.x, oy: wallpaperPan.y }
+                }
+              }}
+              onTouchMove={e => {
+                if (!wallpaperPanStart.current) return
+                if (e.touches.length === 2 && wallpaperPanStart.current.dist) {
+                  const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY)
+                  setWallpaperZoom(Math.max(0.5, Math.min((wallpaperPanStart.current.oz || 1) * (dist / wallpaperPanStart.current.dist), 4)))
+                } else if (e.touches.length === 1 && !wallpaperPanStart.current.dist) {
+                  const t = e.touches[0]
+                  setWallpaperPan({ x: wallpaperPanStart.current.ox + t.clientX - wallpaperPanStart.current.x, y: wallpaperPanStart.current.oy + t.clientY - wallpaperPanStart.current.y })
+                }
+              }}
+              onTouchEnd={() => { wallpaperPanStart.current = null }}
+            >
+              <img
+                src={wallpaperStaging} alt="wallpaper preview" draggable={false}
+                style={{
+                  position: 'absolute', top: '50%', left: '50%',
+                  transform: `translate(calc(-50% + ${wallpaperPan.x}px), calc(-50% + ${wallpaperPan.y}px)) scale(${wallpaperZoom})`,
+                  minWidth: '100%', minHeight: '100%', maxWidth: 'none',
+                  objectFit: 'cover', pointerEvents: 'none',
+                  transition: wallpaperPanStart.current ? 'none' : 'transform 0.1s ease-out'
+                }}
+              />
+              {/* Dim overlay */}
+              <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.2)', backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)', pointerEvents: 'none' }} />
+              {/* Sample bubbles */}
+              <div style={{ position: 'absolute', bottom: '1.5rem', left: '1rem', right: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem', pointerEvents: 'none' }}>
+                <div style={{ alignSelf: 'flex-start', background: 'rgba(28,28,30,0.82)', backdropFilter: 'blur(8px)', color: '#EBEBF5', borderRadius: '18px 18px 18px 4px', padding: '8px 14px', fontSize: '0.875rem', maxWidth: '70%' }}>
+                  Hey! How's it going? 👋
+                </div>
+                <div style={{ alignSelf: 'flex-end', background: 'var(--chat-out, rgba(37,99,235,0.9))', color: '#fff', borderRadius: '18px 18px 4px 18px', padding: '8px 14px', fontSize: '0.875rem', maxWidth: '70%' }}>
+                  Looking great! ✨
+                </div>
+              </div>
+              {/* Hint */}
+              <div style={{ position: 'absolute', top: '1rem', left: 0, right: 0, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+                <span style={{ background: 'rgba(0,0,0,0.52)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', color: 'rgba(255,255,255,0.72)', fontSize: '0.72rem', padding: '0.3rem 0.875rem', borderRadius: 99, fontFamily: 'var(--font)', fontWeight: 500 }}>
+                  Drag & pinch to adjust
+                </span>
+              </div>
+            </div>
+
+            {/* Action bar */}
+            <div style={{
+              flexShrink: 0,
+              background: 'rgba(0,0,0,0.78)',
+              backdropFilter: 'blur(20px)',
+              padding: '0.875rem 1.25rem',
+              paddingBottom: 'calc(0.875rem + env(safe-area-inset-bottom))',
+              display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.625rem',
+            }}>
+              <button
+                onClick={() => { setWallpaperStaging(null); setWallpaperPan({ x: 0, y: 0 }); setWallpaperZoom(1) }}
+                style={{ height: 48, borderRadius: 14, border: '1px solid rgba(255,255,255,0.14)', background: 'transparent', color: 'rgba(255,255,255,0.65)', cursor: 'pointer', fontFamily: 'var(--font)', fontWeight: 600, fontSize: '0.9rem' }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => wallpaperInputRef.current?.click()}
+                style={{ height: 48, borderRadius: 14, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.82)', cursor: 'pointer', fontFamily: 'var(--font)', fontWeight: 600, fontSize: '0.9rem' }}
+              >
+                Change
+              </button>
+              <button
+                onClick={() => {
+                  updatePrefs({ wallpaper: 'custom', customWallpaper: wallpaperStaging!, wallpaperFit: 'cover', wallpaperPosition: 'center' })
+                  setWallpaperStaging(null)
+                  setWallpaperPan({ x: 0, y: 0 })
+                  setWallpaperZoom(1)
+                  setShowCustomize(false)
+                }}
+                style={{ height: 48, borderRadius: 14, border: 'none', background: 'var(--chat-out, #2563EB)', color: '#fff', cursor: 'pointer', fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.9rem', boxShadow: '0 2px 12px rgba(37,99,235,0.4)' }}
+              >
+                Apply
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Contact Profile Sheet ── */}
+      <AnimatePresence>
+        {showContactProfile && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 50 }}
+              onClick={() => setShowContactProfile(false)}
+            />
+            <motion.div
+              initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 350 }}
+              style={{
+                position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 51,
+                background: 'var(--bg)', borderRadius: '20px 20px 0 0',
+                padding: '1.25rem', maxHeight: '70%', overflowY: 'auto',
+                paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))',
+              }}
+            >
+              <div style={{ width: 36, height: 4, borderRadius: 2, background: 'var(--sep)', margin: '0 auto 1.25rem' }} />
+              {contactProfile ? (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
+                  <div style={{
+                    width: 76, height: 76, borderRadius: '50%',
+                    background: 'var(--chat-out, #2563EB)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '1.75rem', fontWeight: 700, color: '#fff', overflow: 'hidden',
+                  }}>
+                    {contactProfile.avatar_url
+                      ? <img src={contactProfile.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      : initials(contactProfile.username)
+                    }
+                  </div>
+                  <div style={{ textAlign: 'center' }}>
+                    <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-1)', fontFamily: 'var(--font)' }}>{contactProfile.username}</p>
+                    {contactProfile.full_name && (
+                      <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: 'var(--text-2)', fontFamily: 'var(--font)' }}>{contactProfile.full_name}</p>
+                    )}
+                    {contactProfile.alias_name && (
+                      <p style={{ margin: '0.15rem 0 0', fontSize: '0.78rem', color: 'var(--text-3)', fontFamily: 'var(--font)' }}>~{contactProfile.alias_name}</p>
+                    )}
+                  </div>
+                  {contactProfile.bio && (
+                    <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem', color: 'var(--text-2)', lineHeight: 1.6, textAlign: 'center', padding: '0 0.5rem', fontFamily: 'var(--font)' }}>
+                      {contactProfile.bio}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}>
+                  <div className="loading-spinner" />
+                </div>
+              )}
+              <button
+                onClick={() => setShowContactProfile(false)}
+                style={{
+                  width: '100%', marginTop: '1.25rem', height: 44, borderRadius: 12,
+                  background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+                  cursor: 'pointer', fontFamily: 'var(--font)', fontWeight: 600,
+                  fontSize: '0.9rem', color: 'var(--text-1)',
+                }}
+              >
+                Close
+              </button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
-
-const MediaBtn: React.FC<{ onClick: () => void; disabled: boolean; children: React.ReactNode; 'aria-label'?: string }> = ({ onClick, disabled, children, ...props }) => (
-  <button
-    type="button" onClick={onClick} disabled={disabled} {...props}
-    style={{
-      background: 'none', border: 'none', cursor: disabled ? 'default' : 'pointer',
-      padding: '0.4rem', borderRadius: 'var(--r-sm)',
-      color: 'var(--text-3)', display: 'flex', alignItems: 'center',
-      opacity: disabled ? 0.3 : 1, transition: 'color var(--t-fast)',
-    }}
-    onMouseEnter={e => { if (!disabled) e.currentTarget.style.color = 'var(--text-2)' }}
-    onMouseLeave={e => e.currentTarget.style.color = 'var(--text-3)'}
-  >
-    {children}
-  </button>
-)
 
 export default ChatWindow

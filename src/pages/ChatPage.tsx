@@ -3,8 +3,12 @@ import ChatSidebar from '../components/chat/ChatSidebar'
 import ChatWindow from '../components/chat/ChatWindow'
 import { motion, AnimatePresence } from 'framer-motion'
 import { MessageSquare } from 'lucide-react'
+import { clearDeliveredFor } from '../lib/pushNotifications'
 
-const ChatPage: React.FC<{ initialConversationId?: string }> = ({ initialConversationId }) => {
+const ChatPage: React.FC<{
+  initialConversationId?: string
+  onConversationOpen?: (id: string | null) => void
+}> = ({ initialConversationId, onConversationOpen }) => {
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(initialConversationId || null)
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
 
@@ -14,16 +18,41 @@ const ChatPage: React.FC<{ initialConversationId?: string }> = ({ initialConvers
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
+  // Sync with prop in both directions (so popstate clearing targetConversationId reaches us)
   useEffect(() => {
-    if (initialConversationId) setSelectedConversationId(initialConversationId)
+    setSelectedConversationId(initialConversationId || null)
   }, [initialConversationId])
+
+  useEffect(() => {
+    const isThreadOpen = isMobile && !!selectedConversationId
+    document.body.classList.toggle('chat-thread-open', isThreadOpen)
+    return () => document.body.classList.remove('chat-thread-open')
+  }, [isMobile, selectedConversationId])
+
+  // Broadcast active conversation so push handlers can suppress + dismiss notifications for it
+  useEffect(() => {
+    window.__cxActiveConversationId = selectedConversationId || null
+    if (selectedConversationId) {
+      clearDeliveredFor(selectedConversationId)
+    }
+    return () => { window.__cxActiveConversationId = null }
+  }, [selectedConversationId])
 
   const handleSelectConversation = (id: string) => {
     setSelectedConversationId(id)
+    onConversationOpen?.(id)  // sync App.tsx so back-press triggers a real state change
+    if (isMobile) {
+      window.history.pushState({ view: 'chats', conversationId: id }, '', '#chats')
+    }
   }
 
   const handleBack = () => {
-    setSelectedConversationId(null)
+    if (window.history.state?.conversationId) {
+      window.history.back()
+    } else {
+      setSelectedConversationId(null)
+      onConversationOpen?.(null)
+    }
   }
 
   if (isMobile) {
@@ -37,7 +66,15 @@ const ChatPage: React.FC<{ initialConversationId?: string }> = ({ initialConvers
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: '100%', opacity: 0 }}
               transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
-              style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 260,
+                height: 'calc(var(--vh, 1vh) * 100)',
+                display: 'flex',
+                flexDirection: 'column',
+                background: 'var(--bg)',
+              }}
             >
               <ChatWindow conversationId={selectedConversationId} onBack={handleBack} />
             </motion.div>

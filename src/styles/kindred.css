@@ -34,12 +34,19 @@
   --accent-2:  rgba(255,255,255,0.08);
   --accent-3:  rgba(255,255,255,0.12);
 
+  /* ── Chat bubble colors (always contrast-safe) ── */
+  --chat-out:    #2563EB;
+  --chat-out-fg: #FFFFFF;
+  --chat-in:     #1C1C1E;
+  --chat-in-fg:  #EBEBF5;
+
   /* ── Success / Error (semantic) ── */
   --green:  #30D158;
   --red:    #FF453A;
 
   /* ── Typography (SF Pro) ── */
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  --emoji-font: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Android Emoji", "EmojiSymbols", sans-serif;
   --tracking:       -0.022em;
   --tracking-tight: -0.038em;
   --tracking-tighter: -0.05em;
@@ -59,8 +66,8 @@
 
   /* ── Motion ── */
   --ease-out:    cubic-bezier(0.4,0,0.2,1);
-  --t-fast:      150ms cubic-bezier(0.4,0,0.2,1);
-  --t:           240ms cubic-bezier(0.4,0,0.2,1);
+  --t-fast:      200ms cubic-bezier(0.4,0,0.2,1);
+  --t:           250ms cubic-bezier(0.4,0,0.2,1);
   --t-slow:      360ms cubic-bezier(0.4,0,0.2,1);
 
   /* ── Legacy aliases (keeps old references working) ── */
@@ -103,6 +110,10 @@
     --shadow-sm:  0 2px 8px  rgba(0,0,0,0.07);
     --shadow:     0 8px 24px rgba(0,0,0,0.10);
     --shadow-lg:  0 20px 48px rgba(0,0,0,0.12);
+    --chat-out:    #2563EB;
+    --chat-out-fg: #FFFFFF;
+    --chat-in:     #E9E9EB;
+    --chat-in-fg:  #1C1C1E;
     --bg-warm-white: var(--bg); --bg-cream: var(--bg-1);
     --text-primary: var(--text-1); --text-secondary: var(--text-2);
     --charcoal: var(--text-1); --kindred-purple: var(--text-1);
@@ -136,6 +147,10 @@
   --shadow-sm:  0 2px 8px  rgba(0,0,0,0.07);
   --shadow:     0 8px 24px rgba(0,0,0,0.10);
   --shadow-lg:  0 20px 48px rgba(0,0,0,0.12);
+  --chat-out:    #2563EB;
+  --chat-out-fg: #FFFFFF;
+  --chat-in:     #E9E9EB;
+  --chat-in-fg:  #1C1C1E;
   color-scheme: light;
 }
 
@@ -185,7 +200,100 @@ body {
 }
 
 button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
+}
+
+/* ── Keyboard focus ring (accessibility) ── */
+:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--text-1);
+  outline-offset: 3px;
+  border-radius: var(--r-xs);
+}
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid var(--sep);
+  outline-offset: 0;
+}
+
+/* ── Card hover lift ── */
+.card {
+  background: var(--bg-2);
+  border: 1px solid var(--sep-2);
+  border-radius: 16px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: all 0.2s ease;
+}
+.card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+}
+
+/* ============================================================
+   Frequency Dial — mode cascade
+   The dial sets these vars on :root; PostList + cards consume them.
+   ============================================================ */
+:root {
+  --dial-accent:  #60A5FA;
+  --dial-glow:    rgba(96,165,250,0.16);
+  --dial-bg-tint: transparent;
+  --dial-fw:      500;
+  --dial-track:   -0.022em;
+  --dial-body:    0.95rem;
+  --dial-pad:     1.25rem 1.375rem;
+  --dial-gap:     0.75rem;
+  --dial-r:       20px;
+  --dial-ms:      240ms;
+  --tod-tint:     transparent;
+}
+
+/* Smooth mode transitions on the feed root */
+[data-feed-root] {
+  transition: background var(--dial-ms) var(--ease-out);
+}
+
+/* Storm mode: subtle nervous shake on cards (heightens "live" feel) */
+:root[data-frequency="storm"] [data-feed-root] .post-card {
+  animation: stormShake 9s ease-in-out infinite;
+}
+@keyframes stormShake {
+  0%,92%,100% { transform: translateX(0); }
+  94%         { transform: translateX(-0.6px); }
+  96%         { transform: translateX(0.6px); }
+  98%         { transform: translateX(-0.3px); }
+}
+
+/* Whisper mode: refined typography */
+:root[data-frequency="whisper"] [data-feed-root] {
+  font-feature-settings: "ss01";
+}
+
+/* Time-of-day ambient tint, painted behind everything */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  pointer-events: none;
+  background: var(--tod-tint, transparent);
+  z-index: 0;
+  transition: background 1500ms var(--ease-out);
+}
+
+/* 11:11 easter egg — violet accent shift + soft glow on the dial */
+:root[data-egg="eleven"] {
+  --accent:      #A78BFA;
+  --dial-accent: #A78BFA;
+}
+:root[data-egg="eleven"] .freq-dial-wrap {
+  box-shadow: 0 0 60px rgba(167,139,250,0.20);
+}
+
+/* Triple-tap personal glow — visible only to the user, on their own posts */
+:root[data-glowme="1"] [data-own-post="1"],
+:root[data-glowme="1"] [data-own-avatar="1"] {
+  box-shadow:
+    0 0 0 2px rgba(167,139,250,0.55),
+    0 0 28px rgba(167,139,250,0.30);
+  transition: box-shadow 700ms var(--ease-out);
 }
 
 /* Prevent text selection flash on tap */
@@ -214,23 +322,108 @@ button, a {
   to { transform: rotate(360deg); }
 }
 
+@keyframes typingDot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+
+/* ── Reaction picker ── */
+.reaction-picker {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-bottom: 8px;
+  z-index: 50;
+  background: var(--glass-modal);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid var(--sep-2);
+  border-radius: 28px;
+  padding: 5px 8px;
+  display: flex;
+  gap: 2px;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.12);
+  white-space: nowrap;
+  transform-origin: bottom center;
+}
+.reaction-picker-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1.55rem;
+  line-height: 1;
+  padding: 4px 5px;
+  border-radius: 50%;
+  transition: transform 0.12s, background 0.1s;
+  font-family: var(--emoji-font);
+  font-variant-emoji: emoji;
+}
+.reaction-picker-btn:active,
+.reaction-picker-btn.reacted {
+  transform: scale(1.25);
+  background: var(--bg-3);
+}
+@keyframes pickerPop {
+  from { transform: scale(0.6) translateY(4px); opacity: 0; }
+  to   { transform: scale(1)   translateY(0);   opacity: 1; }
+}
+
+@keyframes emojiFloat {
+  0%   { transform: translateY(0)     translateX(0)                              scale(0.3) rotate(-20deg); opacity: 0; }
+  12%  { opacity: 1; }
+  40%  { transform: translateY(-38vh) translateX(calc(var(--sway, 0px) * 0.4)) scale(1.05) rotate(10deg); }
+  100% { transform: translateY(-95vh) translateX(var(--sway, 0px))               scale(0.4) rotate(-8deg);  opacity: 0; }
+}
+
 /* animate-spin utility (no Tailwind needed) */
 .animate-spin {
   animation: spin 0.7s linear infinite;
 }
 
+.native-emoji {
+  font-family: var(--emoji-font);
+  font-variant-emoji: emoji;
+  text-rendering: optimizeLegibility;
+  line-height: 1;
+}
+
 /* ── Bottom tab bar (mobile navigation) ── */
 .bottom-tab-bar {
   position: fixed;
-  bottom: 0; left: 0; right: 0;
-  height: calc(56px + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  left: 1rem; right: 1rem;
+  height: 56px;
   background: var(--glass-nav);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-top: 1px solid var(--glass-border);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-pill);
+  box-shadow: var(--shadow-lg);
   display: flex; align-items: center; justify-content: space-around;
   z-index: 200;
+  transition: transform 0.22s cubic-bezier(0.4,0,0.2,1);
+  padding: 0 0.5rem;
+}
+/* Hide bottom nav when soft keyboard is open */
+body.keyboard-open .bottom-tab-bar {
+  transform: translateY(100%);
+  pointer-events: none;
+}
+body.chat-thread-open .app-shell-header {
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+body.chat-thread-open .bottom-tab-bar {
+  transform: translateY(100%);
+  pointer-events: none;
+}
+body.keyboard-open .mobile-content-pad {
+  padding-bottom: 0 !important;
+}
+/* Chat input pinned above safe area */
+.chat-input-wrap {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
+  flex-shrink: 0;
 }
 .bottom-tab-btn {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -262,6 +455,22 @@ button, a {
 @keyframes toastIn {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Skeleton shimmer ── */
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-3) 0%,
+    var(--bg-4) 40%,
+    var(--bg-3) 80%
+  );
+  background-size: 300% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -100% 0; }
 }
 
 /* ── Mobile content padding (account for bottom tab bar) ── */
@@ -304,6 +513,70 @@ button, a {
   box-shadow: 0 1px 4px rgba(0,0,0,0.3);
   pointer-events: none;
 }
+
+/* ── Animated chat wallpapers ── */
+@keyframes wpShift {
+  0%, 100% { background-position: 0% 50%; }
+  50%       { background-position: 100% 50%; }
+}
+.wp-aurora {
+  background: linear-gradient(-45deg, #0F0C29, #302B63, #7B2D8B, #0EA5E9, #24243e);
+  background-size: 400% 400%;
+  animation: wpShift 14s ease infinite;
+}
+.wp-sunset {
+  background: linear-gradient(-45deg, #FF416C, #FF4B2B, #f093fb, #FC5C7D, #FF9A8B);
+  background-size: 400% 400%;
+  animation: wpShift 10s ease infinite;
+}
+.wp-ocean {
+  background: linear-gradient(-45deg, #0575E6, #02298A, #021B79, #0099F7, #00C6FB);
+  background-size: 400% 400%;
+  animation: wpShift 12s ease infinite;
+}
+.wp-forest {
+  background: linear-gradient(-45deg, #1B4332, #52B788, #2D6A4F, #40916C, #1B4332);
+  background-size: 400% 400%;
+  animation: wpShift 16s ease infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wp-aurora, .wp-sunset, .wp-ocean, .wp-forest { animation: none; }
+}
+
+/* ── Chat tint slider ── */
+.chat-tint-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 99px;
+  outline: none;
+  cursor: pointer;
+  display: block;
+  transition: opacity 0.2s;
+}
+.chat-tint-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg, #fff);
+  border: 2px solid var(--chat-out, #2563EB);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+  cursor: pointer;
+  margin-top: -10px;
+}
+.chat-tint-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg, #fff);
+  border: 2px solid var(--chat-out, #2563EB);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+  cursor: pointer;
+}
+.chat-tint-slider::-webkit-slider-runnable-track { height: 4px; border-radius: 99px; }
+.chat-tint-slider::-moz-range-track { height: 4px; border-radius: 99px; background: var(--sep-2); }
 
 /* ── Utility: Reduced motion ── */
 @media (prefers-reduced-motion: reduce) {

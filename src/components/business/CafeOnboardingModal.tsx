@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion } from 'framer-motion'
-import { X, ArrowRight } from 'lucide-react'
+import { X, ArrowRight, ImagePlus } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 
 interface CafeOnboardingModalProps {
@@ -32,8 +32,49 @@ const CafeOnboardingModal: React.FC<CafeOnboardingModalProps> = ({ onClose, onSu
   const [location, setLocation] = useState(initialData?.location || '')
   const [campusId, setCampusId] = useState(initialData?.campus_id || '')
   const [vibeTags, setVibeTags] = useState(initialData?.vibe_tags?.join(', ') || 'Quiet, Mindful, Social')
+  const [coverUrl, setCoverUrl] = useState(initialData?.cover_url || '')
+  const [photos, setPhotos] = useState<string[]>(initialData?.photos || [])
+  const [uploadingMedia, setUploadingMedia] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const handleFileUpload = async (file: File) => {
+    if (!user) return null
+    const fileExt = file.name.split('.').pop()
+    const fileName = `${user.id}-${Math.random()}.${fileExt}`
+    const { data, error } = await supabase.storage.from('cafe-media').upload(fileName, file)
+    if (error) {
+      console.warn("Storage upload failed, fallback to placeholder", error)
+      return `https://source.unsplash.com/random/800x600/?cafe,${fileExt}` // Mock fallback if bucket doesn't exist
+    }
+    if (data) {
+      const { data: { publicUrl } } = supabase.storage.from('cafe-media').getPublicUrl(fileName)
+      return publicUrl
+    }
+    return null
+  }
+
+  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setUploadingMedia(true)
+    const url = await handleFileUpload(file)
+    if (url) setCoverUrl(url)
+    setUploadingMedia(false)
+  }
+
+  const handlePhotosUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files) return
+    setUploadingMedia(true)
+    const newPhotos: string[] = []
+    for (let i = 0; i < files.length; i++) {
+      const url = await handleFileUpload(files[i])
+      if (url) newPhotos.push(url)
+    }
+    setPhotos(prev => [...prev, ...newPhotos])
+    setUploadingMedia(false)
+  }
 
   useEffect(() => {
     supabase.from('campuses').select('*').then(({ data }) => { if (data) setCampuses(data) })
@@ -48,6 +89,7 @@ const CafeOnboardingModal: React.FC<CafeOnboardingModalProps> = ({ onClose, onSu
     const payload = {
       name, description, location, campus_id: campusId,
       vibe_tags: vibeTags.split(',').map((tag: string) => tag.trim()),
+      cover_url: coverUrl, photos,
       owner_id: user.id,
     }
 
@@ -142,6 +184,37 @@ const CafeOnboardingModal: React.FC<CafeOnboardingModalProps> = ({ onClose, onSu
               />
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.875rem' }}>
+              <div>
+                <Label>Cover Photo</Label>
+                <label style={{
+                  ...inputStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
+                  cursor: 'pointer', borderStyle: 'dashed', background: coverUrl ? 'var(--bg-2)' : 'var(--bg-3)',
+                  height: '2.8rem', padding: 0
+                }}>
+                  <ImagePlus size={16} color="var(--text-2)" />
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-2)', fontWeight: '500' }}>
+                    {coverUrl ? 'Cover Selected' : 'Upload Cover'}
+                  </span>
+                  <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleCoverUpload} />
+                </label>
+              </div>
+              <div>
+                <Label>Gallery Photos</Label>
+                <label style={{
+                  ...inputStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
+                  cursor: 'pointer', borderStyle: 'dashed', background: photos.length ? 'var(--bg-2)' : 'var(--bg-3)',
+                  height: '2.8rem', padding: 0
+                }}>
+                  <ImagePlus size={16} color="var(--text-2)" />
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-2)', fontWeight: '500' }}>
+                    {photos.length ? `${photos.length} Added` : 'Add Photos'}
+                  </span>
+                  <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={handlePhotosUpload} />
+                </label>
+              </div>
+            </div>
+
             <div>
               <Label>Description</Label>
               <textarea
@@ -172,11 +245,11 @@ const CafeOnboardingModal: React.FC<CafeOnboardingModalProps> = ({ onClose, onSu
                 cursor: (isSubmitting || !name || !campusId) ? 'default' : 'pointer',
                 fontFamily: 'var(--font)', fontSize: '0.875rem', letterSpacing: 'var(--tracking)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
-                opacity: (isSubmitting || !name || !campusId) ? 0.6 : 1,
+                opacity: (isSubmitting || uploadingMedia || !name || !campusId) ? 0.6 : 1,
                 transition: 'background var(--t)',
               }}
             >
-              {isSubmitting ? 'Saving…' : (initialData ? 'Update Gateway' : 'Launch Cafe')}
+              {isSubmitting || uploadingMedia ? 'Uploading…' : (initialData ? 'Update Gateway' : 'Launch Cafe')}
               <ArrowRight size={15} strokeWidth={2} />
             </button>
           </form>

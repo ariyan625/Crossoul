@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Globe, Bell, User, Settings, LogOut, Menu, Sparkles, Coffee, Briefcase, MessageSquare, X, WifiOff } from 'lucide-react';
+import { Globe, Bell, User, Settings, LogOut, Menu, Sparkles, Coffee, Briefcase, MessageSquare, X, WifiOff } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../shared/Toast';
 import { supabase } from '../../lib/supabase';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
 import { useNotifications } from '../../hooks/useNotifications';
+import { useTripleTap } from '../../hooks/useEasterEggs';
 import NotificationPanel from '../shared/NotificationPanel';
 
 interface KindredLayoutProps {
@@ -29,6 +30,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   const { user, profile } = useAuth();
   const isOnline = useNetworkStatus();
   const { showToast } = useToast();
+  const tripleTap = useTripleTap();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [isNotifPanelOpen, setIsNotifPanelOpen] = useState(false);
@@ -133,8 +135,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                 </div>
 
                 {/* Primary Nav */}
-                <nav style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <SidebarItem icon={<Search size={18} strokeWidth={2} />} label="Find Community" active={activeView === 'discovery'} onClick={() => onViewChange('discovery')} />
+                <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <SidebarItem icon={<Globe size={18} strokeWidth={2} />} label="Global Feed" active={activeView === 'global'} onClick={() => onViewChange('global')} />
                   <SidebarItem icon={<Coffee size={18} strokeWidth={2} />} label="Physical Bridge" active={activeView === 'cafes'} onClick={() => onViewChange('cafes')} />
                   <SidebarItem icon={<MessageSquare size={18} strokeWidth={2} />} label="Messages" active={activeView === 'chats'} onClick={() => onViewChange('chats')} />
@@ -339,14 +340,6 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
       {isMobile && (
         <nav className="bottom-tab-bar">
           <button
-            className={`bottom-tab-btn${activeView === 'discovery' ? ' active' : ''}`}
-            onClick={() => onViewChange('discovery')}
-            aria-label="Find Community"
-          >
-            <Search size={22} strokeWidth={activeView === 'discovery' ? 2.5 : 1.75} />
-            <span className="bottom-tab-label">Discover</span>
-          </button>
-          <button
             className={`bottom-tab-btn${activeView === 'global' || activeView === 'communal' || activeView === 'circle' ? ' active' : ''}`}
             onClick={() => onViewChange('global')}
             aria-label="Feed"
@@ -372,7 +365,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
           </button>
           <button
             className={`bottom-tab-btn${activeView === 'profile' || activeView === 'settings' ? ' active' : ''}`}
-            onClick={() => onViewChange('profile')}
+            onClick={() => { tripleTap(); onViewChange('profile') }}
             aria-label="Profile"
           >
             <User size={22} strokeWidth={(activeView === 'profile' || activeView === 'settings') ? 2.5 : 1.75} />
@@ -389,22 +382,37 @@ const SidebarItem: React.FC<{ icon: React.ReactNode; label: string; active?: boo
   <button
     onClick={onClick}
     style={{
-      display: 'flex', alignItems: 'center', gap: '0.6rem',
-      padding: '0.55rem 0.75rem',
-      borderRadius: 'var(--r-sm)', border: 'none',
-      background: active ? 'var(--accent-2)' : 'transparent',
+      display: 'flex', alignItems: 'center', gap: '0.75rem',
+      padding: '0.625rem 0.875rem',
+      borderRadius: 'var(--r-lg)', border: 'none',
+      background: active ? (danger ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-2)') : 'transparent',
       color: danger ? 'var(--red)' : active ? 'var(--text-1)' : 'var(--text-2)',
       cursor: 'pointer', width: '100%', textAlign: 'left',
-      transition: 'background var(--t-fast), color var(--t-fast)',
+      transition: 'all var(--t-fast)',
       fontFamily: 'var(--font)',
-      fontWeight: active ? '600' : '400',
+      fontWeight: active ? '600' : '500',
       letterSpacing: 'var(--tracking)',
+      boxShadow: active && !danger ? '0 1px 3px rgba(0,0,0,0.04)' : 'none',
     }}
-    onMouseEnter={e => { if (!active) e.currentTarget.style.background = 'var(--accent-2)'; }}
-    onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent'; }}
+    onMouseEnter={e => { 
+      if (!active) {
+        e.currentTarget.style.background = danger ? 'rgba(239, 68, 68, 0.05)' : 'var(--bg-3)'; 
+        e.currentTarget.style.color = danger ? 'var(--red)' : 'var(--text-1)';
+      }
+    }}
+    onMouseLeave={e => { 
+      if (!active) {
+        e.currentTarget.style.background = 'transparent';
+        e.currentTarget.style.color = danger ? 'var(--red)' : 'var(--text-2)';
+      }
+    }}
   >
-    <span style={{ opacity: active ? 1 : 0.7, flexShrink: 0 }}>{icon}</span>
-    <span style={{ fontSize: '0.933rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+    <span style={{ 
+      opacity: active ? 1 : 0.8, 
+      flexShrink: 0,
+      display: 'flex', alignItems: 'center', justifyContent: 'center'
+    }}>{icon}</span>
+    <span style={{ fontSize: '0.925rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
   </button>
 );
 

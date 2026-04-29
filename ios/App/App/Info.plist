@@ -45,5 +45,22 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.company.crossoul1</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>crossouls</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>We need camera access for you to share photos.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>We need location access to find nearby cafes.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>We need location access to find nearby cafes.</string>
 </dict>
 </plist>

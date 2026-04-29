@@ -4,16 +4,18 @@ import { motion } from 'framer-motion'
 import { MessageSquare, Search, Plus, RefreshCw, WifiOff } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { getCached, setCached } from '../../hooks/useCache'
+import { useToast } from '../shared/Toast'
 
 interface Conversation {
   id: string; name: string | null; type: 'private' | 'group'
   last_message_at: string
-  members: { user_id: string; users: { username: string } }[]
+  members: { user_id: string; users: { username: string; avatar_url?: string | null } }[]
 }
-interface PendingRequest { id: string; requester_id: string; users: { username: string } }
+interface PendingRequest { id: string; requester_id: string; users: { username: string; avatar_url?: string | null } }
 
 const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; activeConversationId?: string; fullWidth?: boolean }> = ({ onSelectConversation, activeConversationId, fullWidth }) => {
   const { user } = useAuth()
+  const { showToast } = useToast()
   const [conversations, setConversations] = useState<Conversation[]>(() => getCached<Conversation[]>('conversations') ?? [])
   const [pendingRequests, setPendingRequests] = useState<PendingRequest[]>([])
   const [loading, setLoading] = useState(() => getCached<Conversation[]>('conversations') === null)
@@ -35,7 +37,7 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
     if (!user) return
     setError(null)
     const { data, error: fetchErr } = await supabase
-      .from('conversations').select('*, members:conversation_members ( user_id, users:user_id ( username ) )')
+      .from('conversations').select('*, members:conversation_members ( user_id, users:user_id ( username, avatar_url ) )')
       .order('last_message_at', { ascending: false })
     if (fetchErr) {
       const cached = getCached<Conversation[]>('conversations')
@@ -54,7 +56,7 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
   const fetchPendingRequests = async () => {
     if (!user) return
     const { data } = await supabase
-      .from('connections').select('id, requester_id, users:requester_id ( username )')
+      .from('connections').select('id, requester_id, users:requester_id ( username, avatar_url )')
       .eq('receiver_id', user.id).eq('status', 'pending')
     if (data) setPendingRequests(data as any[])
   }
@@ -84,7 +86,7 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
             <IconBtn onClick={() => { setLoading(true); fetchConversations(); fetchPendingRequests() }} aria-label="Refresh">
               <RefreshCw size={15} strokeWidth={2} />
             </IconBtn>
-            <IconBtn aria-label="New conversation">
+            <IconBtn onClick={() => showToast('Find someone on Discover to start a chat')} aria-label="New conversation">
               <Plus size={15} strokeWidth={2} />
             </IconBtn>
           </div>
@@ -138,9 +140,15 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
 
         {/* Conversations */}
         {loading ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', paddingTop: '0.25rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingTop: '0.5rem' }}>
             {[1, 2, 3, 4].map(i => (
-              <div key={i} style={{ height: 68, margin: '0 0.5rem', borderRadius: 'var(--r-sm)', background: 'var(--bg-2)', opacity: 0.4 + i * 0.1 }} />
+              <div key={i} style={{ margin: '0 0.5rem', padding: '0.75rem 0.875rem', display: 'flex', alignItems: 'center', gap: '0.875rem', borderRadius: 'var(--r-sm)' }}>
+                <div className="shimmer" style={{ width: 42, height: 42, borderRadius: 'var(--r-lg)', flexShrink: 0 }} />
+                <div style={{ flex: 1 }}>
+                  <div className="shimmer" style={{ height: 11, width: '55%', borderRadius: 6, marginBottom: 7 }} />
+                  <div className="shimmer" style={{ height: 10, width: '35%', borderRadius: 6 }} />
+                </div>
+              </div>
             ))}
           </div>
         ) : error ? (
@@ -172,6 +180,7 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
           filtered.map(conv => {
             const other = conv.members.find(m => m.user_id !== user?.id)
             const displayName = conv.type === 'group' ? conv.name : other?.users.username
+            const avatarUrl = conv.type === 'group' ? null : other?.users.avatar_url
             const isActive = activeConversationId === conv.id
             const initials = displayName ? displayName[0].toUpperCase() : '?'
 
@@ -195,8 +204,12 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
                   background: 'var(--bg-3)', border: '1px solid var(--sep-2)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontWeight: '700', fontSize: '1rem', color: 'var(--text-1)',
+                  overflow: 'hidden',
                 }}>
-                  {initials}
+                  {avatarUrl
+                    ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    : initials
+                  }
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '0.2rem' }}>

@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { motion } from 'framer-motion'
 import { MapPin, Coffee, ArrowRight } from 'lucide-react'
 
-interface Cafe { id: string; name: string; description: string; location: string; image_url: string | null; vibe_tags: string[]; discount_percent: number; campus_id: string }
+interface Cafe { id: string; name: string; description: string; location: string; image_url: string | null; cover_url?: string; photos?: string[]; vibe_tags: string[]; discount_percent: number; campus_id: string }
 
 const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe) => void }> = ({ campusId, onReserve }) => {
   const [cafes, setCafes] = useState<Cafe[]>([])
@@ -55,10 +55,9 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
               onHoverStart={e => (e.target as HTMLDivElement).style?.setProperty('border-color', 'var(--sep)')}
               onHoverEnd={e => (e.target as HTMLDivElement).style?.setProperty('border-color', 'var(--sep-2)')}
             >
-              {/* Image area */}
               <div style={{ height: 180, background: 'var(--bg-3)', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {cafe.image_url
-                  ? <img src={cafe.image_url} alt={cafe.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                {(cafe.cover_url || cafe.image_url)
+                  ? <img src={cafe.cover_url || cafe.image_url!} alt={cafe.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                   : <Coffee size={36} strokeWidth={1} color="var(--text-4)" />}
                 <div style={{
                   position: 'absolute', bottom: '0.75rem', right: '0.75rem',
@@ -69,6 +68,17 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
                 }}>
                   {cafe.discount_percent}% OFF
                 </div>
+                {cafe.photos && cafe.photos.length > 0 && (
+                  <div style={{
+                    position: 'absolute', bottom: '0.75rem', left: '0.75rem',
+                    background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+                    color: 'var(--text-1)', padding: '0.3rem 0.65rem',
+                    borderRadius: 'var(--r-pill)', fontWeight: '600', fontSize: '0.78rem',
+                    backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+                  }}>
+                    {cafe.photos.length} Photos
+                  </div>
+                )}
               </div>
 
               <div style={{ padding: '1.25rem' }}>
