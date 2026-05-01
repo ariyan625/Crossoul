@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Globe, Bell, User, Settings, LogOut, Menu, Sparkles, Coffee, Briefcase, MessageSquare, X, WifiOff } from 'lucide-react';
+import { Globe, Bell, User, Settings, LogOut, Menu, Sparkles, Coffee, Briefcase, MessageSquare, X, WifiOff, Compass } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../shared/Toast';
 import { supabase } from '../../lib/supabase';
@@ -138,7 +138,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                 <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <SidebarItem icon={<Globe size={18} strokeWidth={2} />} label="Global Feed" active={activeView === 'global'} onClick={() => onViewChange('global')} />
                   <SidebarItem icon={<Coffee size={18} strokeWidth={2} />} label="Physical Bridge" active={activeView === 'cafes'} onClick={() => onViewChange('cafes')} />
-                  <SidebarItem icon={<MessageSquare size={18} strokeWidth={2} />} label="Messages" active={activeView === 'chats'} onClick={() => onViewChange('chats')} />
+                  <SidebarItem icon={<MessageSquare size={18} strokeWidth={2} />} label="Messages" active={activeView === 'chats'} onClick={() => onViewChange('chats')} badge={unreadCount} />
                   {profile?.role === 'partner' && (
                     <SidebarItem icon={<Briefcase size={18} strokeWidth={2} />} label="Business Suite" active={activeView === 'business'} onClick={() => onViewChange('business')} />
                   )}
@@ -238,6 +238,22 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {/* Discover circles shortcut */}
+            <button
+              aria-label="Discover circles"
+              onClick={() => onViewChange('discovery')}
+              style={{
+                background: 'none', border: 'none', cursor: 'pointer',
+                color: activeView === 'discovery' ? 'var(--text-1)' : 'var(--text-2)',
+                padding: '0.4rem', borderRadius: 'var(--r-sm)',
+                display: 'flex', alignItems: 'center',
+                transition: 'color var(--t-fast)',
+              }}
+              onMouseEnter={e => e.currentTarget.style.color = 'var(--text-1)'}
+              onMouseLeave={e => { if (activeView !== 'discovery') e.currentTarget.style.color = 'var(--text-2)' }}
+            >
+              <Compass size={18} strokeWidth={2} />
+            </button>
             {/* Notification bell */}
             <div style={{ position: 'relative' }}>
               <button
@@ -359,8 +375,21 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
             className={`bottom-tab-btn${activeView === 'chats' ? ' active' : ''}`}
             onClick={() => onViewChange('chats')}
             aria-label="Messages"
+            style={{ position: 'relative' }}
           >
             <MessageSquare size={22} strokeWidth={activeView === 'chats' ? 2.5 : 1.75} />
+            {unreadCount > 0 && (
+              <span style={{
+                position: 'absolute', top: 2, right: '50%', transform: 'translateX(10px)',
+                minWidth: 16, height: 16, borderRadius: 'var(--r-pill)',
+                background: 'var(--accent)', color: 'var(--accent-fg)',
+                fontSize: '0.58rem', fontWeight: '700',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                padding: '0 3px', lineHeight: 1,
+              }}>
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
             <span className="bottom-tab-label">Chats</span>
           </button>
           <button
@@ -378,7 +407,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   );
 };
 
-const SidebarItem: React.FC<{ icon: React.ReactNode; label: string; active?: boolean; onClick: () => void; danger?: boolean }> = ({ icon, label, active, onClick, danger }) => (
+const SidebarItem: React.FC<{ icon: React.ReactNode; label: string; active?: boolean; onClick: () => void; danger?: boolean; badge?: number }> = ({ icon, label, active, onClick, danger, badge }) => (
   <button
     onClick={onClick}
     style={{
@@ -412,7 +441,18 @@ const SidebarItem: React.FC<{ icon: React.ReactNode; label: string; active?: boo
       flexShrink: 0,
       display: 'flex', alignItems: 'center', justifyContent: 'center'
     }}>{icon}</span>
-    <span style={{ fontSize: '0.925rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+    <span style={{ fontSize: '0.925rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>{label}</span>
+    {!!badge && (
+      <span style={{
+        minWidth: 18, height: 18, borderRadius: 'var(--r-pill)',
+        background: 'var(--accent)', color: 'var(--accent-fg)',
+        fontSize: '0.6rem', fontWeight: '700',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        padding: '0 4px', lineHeight: 1, flexShrink: 0,
+      }}>
+        {badge > 99 ? '99+' : badge}
+      </span>
+    )}
   </button>
 );
 

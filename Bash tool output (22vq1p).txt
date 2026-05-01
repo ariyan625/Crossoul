@@ -39,9 +39,15 @@
 /c/Users/adity/.claude/skills/gstack/plan-design-review/
 /c/Users/adity/.claude/skills/gstack/plan-devex-review/
 /c/Users/adity/.claude/skills/gstack/plan-eng-review/
+
+
+
+
+
 /c/Users/adity/.claude/skills/gstack/plan-tune/
 /c/Users/adity/.claude/skills/gstack/qa-only/
 /c/Users/adity/.claude/skills/gstack/qa/
+
 /c/Users/adity/.claude/skills/gstack/retro/
 /c/Users/adity/.claude/skills/gstack/review/
 /c/Users/adity/.claude/skills/gstack/scripts/

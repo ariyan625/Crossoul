@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Send, Paperclip, ChevronLeft, Check, CheckCheck, AlertCircle, Smile, Mic, X, Palette, Image as ImageIcon, Reply } from 'lucide-react'
+import { Send, Paperclip, ChevronLeft, AlertCircle, Smile, Mic, X, Palette, Image as ImageIcon, Reply, Trash2, CheckSquare } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { getCached, setCached } from '../../hooks/useCache'
 import { compressImage } from '../../lib/imageCompression'
@@ -277,6 +277,9 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const [showContactProfile, setShowContactProfile] = useState(false)
   const [contactProfile, setContactFullProfile] = useState<any>(null)
   const [contactUserId, setContactUserId] = useState<string | null>(null)
+  const [seenByOther, setSeenByOther] = useState<Set<string>>(new Set())
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set())
 
   const messagesRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -402,6 +405,17 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       })
       .subscribe()
 
+    // Realtime: read receipts — track when the other person reads my messages
+    const readsChannel = supabase
+      .channel(`reads:${conversationId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reads' }, (payload: any) => {
+        const { message_id, user_id } = payload.new
+        if (user_id !== user?.id) {
+          setSeenByOther(prev => new Set([...prev, message_id]))
+        }
+      })
+      .subscribe()
+
     // Realtime: reactions INSERT/DELETE
     const reactChannel = supabase
       .channel(`reactions:${conversationId}`)
@@ -446,6 +460,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
     return () => {
       supabase.removeChannel(msgChannel)
       supabase.removeChannel(reactChannel)
+      supabase.removeChannel(readsChannel)
       if (presenceChannel.current) supabase.removeChannel(presenceChannel.current)
       clearTimeout(typingTimeout.current)
     }
@@ -482,8 +497,35 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       setMessages(data)
       setCached(CACHE_KEY(conversationId), data)
       fetchReactions(data.map((m: Message) => m.id))
+      // Mark all messages from others as read, and load existing reads on my messages
+      const myMsgIds = data.filter((m: Message) => m.sender_id === user?.id).map((m: Message) => m.id)
+      const otherMsgIds = data.filter((m: Message) => m.sender_id !== user?.id).map((m: Message) => m.id)
+      if (otherMsgIds.length) markMessagesRead(otherMsgIds)
+      if (myMsgIds.length) fetchExistingReads(myMsgIds)
     }
     setLoading(false)
+  }
+
+  // Mark messages (from others) as read by me
+  const markMessagesRead = async (messageIds: string[]) => {
+    if (!user || !messageIds.length) return
+    await supabase.from('message_reads').upsert(
+      messageIds.map(id => ({ message_id: id, user_id: user.id })),
+      { onConflict: 'message_id,user_id', ignoreDuplicates: true }
+    )
+  }
+
+  // Load which of my messages have already been read by someone else
+  const fetchExistingReads = async (myMessageIds: string[]) => {
+    if (!user || !myMessageIds.length) return
+    const { data } = await supabase
+      .from('message_reads')
+      .select('message_id')
+      .in('message_id', myMessageIds)
+      .neq('user_id', user.id)
+    if (data?.length) {
+      setSeenByOther(new Set(data.map((r: any) => r.message_id)))
+    }
   }
 
   const fetchNewMessage = async (messageId: string) => {
@@ -510,6 +552,8 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         setCached(CACHE_KEY(conversationId), updated.filter(m => !m._status))
         return updated
       })
+      // If this is an incoming message, mark it as read immediately
+      if (data.sender_id !== user?.id) markMessagesRead([data.id])
     }
   }
 
@@ -731,6 +775,35 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
     }
   }
 
+  const deleteMessage = async (msgId: string, forEveryone: boolean) => {
+    setActivePicker(null)
+    setMessages(prev => prev.filter(m => m.id !== msgId))
+    if (forEveryone) {
+      await supabase.from('messages').delete().eq('id', msgId).eq('sender_id', user!.id)
+    }
+  }
+
+  const deleteBulk = async () => {
+    if (!selectedMsgs.size) return
+    const ids = Array.from(selectedMsgs)
+    setMessages(prev => prev.filter(m => !selectedMsgs.has(m.id)))
+    setSelectedMsgs(new Set())
+    setSelectMode(false)
+    // Only hard-delete own messages; others just disappear locally
+    const myIds = ids.filter(id => messages.find(m => m.id === id)?.sender_id === user?.id)
+    if (myIds.length) {
+      await supabase.from('messages').delete().in('id', myIds).eq('sender_id', user!.id)
+    }
+  }
+
+  const toggleSelectMsg = (id: string) => {
+    setSelectedMsgs(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file || !user) return
@@ -874,6 +947,21 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
               }
             </p>
           </div>
+        </button>
+        <button
+          type="button"
+          aria-label="Select messages"
+          onClick={() => { setSelectMode(v => !v); setSelectedMsgs(new Set()); setShowCustomize(false) }}
+          style={{
+            width: 36, height: 36, borderRadius: '50%',
+            border: '1px solid var(--sep-2)',
+            background: selectMode ? 'var(--accent-2)' : 'var(--bg-2)',
+            color: selectMode ? 'var(--chat-out, #2563EB)' : 'var(--text-2)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer', flexShrink: 0,
+          }}
+        >
+          <CheckSquare size={17} strokeWidth={2} />
         </button>
         <button
           type="button"
@@ -1318,11 +1406,24 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 </div>
               )}
 
-              <div style={{
-                display: 'flex', alignItems: 'flex-end', gap: '0.375rem',
-                flexDirection: isMe ? 'row-reverse' : 'row',
-                marginBottom: reactions[msg.id] && Object.keys(reactions[msg.id]).length > 0 ? '0.125rem' : isLast ? '0.5rem' : '0.125rem',
-              }}>
+              <div
+                style={{
+                  display: 'flex', alignItems: 'flex-end', gap: '0.375rem',
+                  flexDirection: isMe ? 'row-reverse' : 'row',
+                  marginBottom: reactions[msg.id] && Object.keys(reactions[msg.id]).length > 0 ? '0.125rem' : isLast ? '0.5rem' : '0.125rem',
+                  background: selectMode && selectedMsgs.has(msg.id) ? 'rgba(var(--accent-rgb,37,99,235),0.08)' : 'transparent',
+                  borderRadius: 'var(--r-lg)',
+                  transition: 'background 0.15s',
+                  paddingLeft: selectMode ? '0.25rem' : 0,
+                  cursor: selectMode ? 'pointer' : 'default',
+                }}
+                onClick={selectMode ? () => toggleSelectMsg(msg.id) : undefined}
+              >
+                {selectMode && (
+                  <div style={{ flexShrink: 0, width: 20, height: 20, borderRadius: '50%', border: `2px solid ${selectedMsgs.has(msg.id) ? 'var(--accent)' : 'var(--sep)'}`, background: selectedMsgs.has(msg.id) ? 'var(--accent)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', alignSelf: 'center', transition: 'all 0.15s', marginRight: isMe ? 0 : 4, marginLeft: isMe ? 4 : 0 }}>
+                    {selectedMsgs.has(msg.id) && <svg width="10" height="8" viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+                  </div>
+                )}
                 {/* Avatar placeholder for received (maintains alignment) */}
                 {!isMe && (
                   <div style={{ width: 28, flexShrink: 0, alignSelf: 'flex-end' }}>
@@ -1379,6 +1480,17 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                             {e}
                           </motion.button>
                         ))}
+                        <div style={{ width: 1, background: 'var(--sep-2)', margin: '4px 2px', alignSelf: 'stretch' }} />
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.9 }}
+                          onClick={() => deleteMessage(msg.id, isMe)}
+                          className="reaction-picker-btn"
+                          style={{ color: 'var(--red)' }}
+                          title={isMe ? 'Delete for everyone' : 'Delete for me'}
+                        >
+                          <Trash2 size={15} strokeWidth={2} />
+                        </motion.button>
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -1406,6 +1518,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                   }}
                   onTouchEnd={() => {
                     handlePressEnd()
+                    if (selectMode) { toggleSelectMsg(msg.id); return }
                     const wasSwipe = swipingMsg?.id === msg.id && (swipingMsg?.dx ?? 0) >= 60
                     if (swipingMsg?.id === msg.id) setSwipingMsg(null)
                     swipeTouchStart.current = null
@@ -1495,9 +1608,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                         {isMe && (
                           isFailed
                             ? <AlertCircle size={12} color="var(--red)" style={{ cursor: 'pointer', flexShrink: 0 }} onClick={() => retryMessage(msg)} />
-                            : isSending
-                              ? <Check size={12} color="rgba(255,255,255,0.6)" style={{ flexShrink: 0 }} />
-                              : <CheckCheck size={12} color="rgba(255,255,255,0.85)" style={{ flexShrink: 0 }} />
+                            : <ResonanceIndicator sending={isSending} seen={seenByOther.has(msg.id)} />
                         )}
                       </div>
                     )
@@ -1688,8 +1799,34 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         </div>
       )}
 
+      {/* ── Bulk Delete Bar (select mode) ── */}
+      <AnimatePresence>
+        {selectMode && (
+          <motion.div
+            initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 60, opacity: 0 }}
+            transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+            style={{ flexShrink: 0, background: 'var(--bg)', borderTop: '1px solid var(--sep-2)', padding: '0.625rem 1rem', paddingBottom: 'calc(0.625rem + env(safe-area-inset-bottom))', display: 'flex', alignItems: 'center', gap: '0.75rem' }}
+          >
+            <span style={{ flex: 1, fontSize: '0.875rem', color: 'var(--text-2)', fontWeight: '500' }}>
+              {selectedMsgs.size === 0 ? 'Tap messages to select' : `${selectedMsgs.size} selected`}
+            </span>
+            <button
+              onClick={() => { setSelectMode(false); setSelectedMsgs(new Set()) }}
+              style={{ padding: '0.5rem 0.875rem', borderRadius: 'var(--r-pill)', border: '1px solid var(--sep-2)', background: 'transparent', color: 'var(--text-1)', fontSize: '0.8rem', fontWeight: '500', cursor: 'pointer', fontFamily: 'var(--font)' }}
+            >Cancel</button>
+            <button
+              onClick={deleteBulk}
+              disabled={selectedMsgs.size === 0}
+              style={{ padding: '0.5rem 0.875rem', borderRadius: 'var(--r-pill)', border: 'none', background: selectedMsgs.size > 0 ? 'var(--red)' : 'var(--bg-3)', color: selectedMsgs.size > 0 ? '#fff' : 'var(--text-3)', fontSize: '0.8rem', fontWeight: '600', cursor: selectedMsgs.size > 0 ? 'pointer' : 'default', fontFamily: 'var(--font)', display: 'flex', alignItems: 'center', gap: '0.35rem', transition: 'background 0.15s' }}
+            >
+              <Trash2 size={13} strokeWidth={2} /> Delete
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ── Input Bar ── */}
-      <div style={{
+      {!selectMode && <div style={{
         flexShrink: 0, background: 'var(--bg)',
         borderTop: '1px solid var(--sep-2)',
         padding: '0.5rem 0.75rem',
@@ -1783,7 +1920,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
           accept="image/*,video/*"
           style={{ display: 'none' }}
         />
-      </div>
+      </div>}
 
       {/* ── Wallpaper Preview Modal ── */}
       <AnimatePresence>
@@ -1967,5 +2104,38 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
     </div>
   )
 }
+
+// Two overlapping rings: one = sent, two resonating = seen
+const ResonanceIndicator: React.FC<{ sending: boolean; seen: boolean }> = ({ sending, seen }) => (
+  <svg
+    width="18" height="10" viewBox="0 0 18 10"
+    fill="none" xmlns="http://www.w3.org/2000/svg"
+    style={{ flexShrink: 0, display: 'block' }}
+  >
+    {/* First ring — always visible */}
+    <circle
+      cx="5" cy="5" r="4"
+      stroke={sending ? 'rgba(255,255,255,0.4)' : seen ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.75)'}
+      strokeWidth="1.5"
+      fill={seen ? 'rgba(255,255,255,0.2)' : 'none'}
+      style={{ transition: 'stroke 0.3s ease, fill 0.3s ease' }}
+    />
+    {/* Second ring — only fully visible when seen */}
+    <circle
+      cx="13" cy="5" r="4"
+      stroke={seen ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.2)'}
+      strokeWidth="1.5"
+      fill={seen ? 'rgba(255,255,255,0.2)' : 'none'}
+      style={{ transition: 'stroke 0.3s ease, fill 0.3s ease' }}
+    />
+    {/* Overlap fill when seen — the "resonance" moment */}
+    {seen && (
+      <ellipse cx="9" cy="5" rx="1.5" ry="3.2"
+        fill="rgba(255,255,255,0.55)"
+        style={{ transition: 'opacity 0.3s ease' }}
+      />
+    )}
+  </svg>
+)
 
 export default ChatWindow

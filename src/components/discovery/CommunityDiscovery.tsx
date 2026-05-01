@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, Plus, Globe, GraduationCap, ChevronRight, AlertCircle, X } from 'lucide-react'
+import { Search, Plus, Globe, GraduationCap, AlertCircle, X } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 
 interface Campus { id: string; name: string; domain: string }
@@ -14,6 +14,8 @@ const CommunityDiscovery: React.FC<CommunityDiscoveryProps> = ({ onSelect, onSki
   const [loading, setLoading] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const [newCommunityName, setNewCommunityName] = useState('')
+  const [joinedIds, setJoinedIds] = useState<Set<string>>(new Set())
+  const [joiningId, setJoiningId] = useState<string | null>(null)
 
   useEffect(() => {
     if (search.trim().length > 1) {
@@ -23,6 +25,22 @@ const CommunityDiscovery: React.FC<CommunityDiscoveryProps> = ({ onSelect, onSki
       setCampuses([])
     }
   }, [search])
+
+  useEffect(() => {
+    if (!user) return
+    supabase.from('campus_memberships').select('campus_id').eq('user_id', user.id)
+      .then(({ data }) => {
+        if (data) setJoinedIds(new Set(data.map((m: any) => m.campus_id)))
+      })
+  }, [user])
+
+  const handleJoin = async (campus: Campus) => {
+    if (!user || joiningId) return
+    setJoiningId(campus.id)
+    const { error } = await supabase.from('campus_memberships').insert({ user_id: user.id, campus_id: campus.id, role: 'member' })
+    if (!error) setJoinedIds(prev => new Set([...prev, campus.id]))
+    setJoiningId(null)
+  }
 
   const searchCampuses = async () => {
     setLoading(true)
@@ -102,28 +120,49 @@ const CommunityDiscovery: React.FC<CommunityDiscoveryProps> = ({ onSelect, onSki
                 boxShadow: 'var(--shadow-lg)',
               }}
             >
-              {campuses.map(campus => (
-                <button key={campus.id} onClick={() => onSelect(campus.id)}
-                  style={{
-                    width: '100%', padding: '0.875rem 1rem',
-                    display: 'flex', alignItems: 'center', gap: '0.875rem',
-                    border: 'none', background: 'transparent', cursor: 'pointer',
-                    textAlign: 'left', borderRadius: 'var(--r-lg)',
-                    transition: 'background var(--t-fast)',
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                >
-                  <div style={{ width: 36, height: 36, background: 'var(--bg-3)', borderRadius: 'var(--r-sm)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <GraduationCap size={18} strokeWidth={2} color="var(--text-2)" />
+              {campuses.map(campus => {
+                const isMember = joinedIds.has(campus.id)
+                const isJoining = joiningId === campus.id
+                return (
+                  <div key={campus.id}
+                    style={{
+                      padding: '0.75rem 1rem',
+                      display: 'flex', alignItems: 'center', gap: '0.875rem',
+                      borderRadius: 'var(--r-lg)',
+                      transition: 'background var(--t-fast)',
+                    }}
+                    onMouseEnter={e => (e.currentTarget as HTMLDivElement).style.background = 'var(--bg-3)'}
+                    onMouseLeave={e => (e.currentTarget as HTMLDivElement).style.background = 'transparent'}
+                  >
+                    <div style={{ width: 36, height: 36, background: 'var(--bg-3)', borderRadius: 'var(--r-sm)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <GraduationCap size={18} strokeWidth={2} color="var(--text-2)" />
+                    </div>
+                    <button onClick={() => onSelect(campus.id)} style={{ flex: 1, minWidth: 0, background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0 }}>
+                      <p style={{ margin: 0, fontWeight: '600', fontSize: '0.9rem', color: 'var(--text-1)', letterSpacing: 'var(--tracking)' }}>{campus.name}</p>
+                      <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-3)' }}>{campus.domain}</p>
+                    </button>
+                    {isMember ? (
+                      <span style={{ fontSize: '0.72rem', fontWeight: '600', color: 'var(--green)', flexShrink: 0 }}>Joined</span>
+                    ) : (
+                      <button
+                        onClick={e => { e.stopPropagation(); handleJoin(campus) }}
+                        disabled={!!isJoining}
+                        style={{
+                          padding: '0.3rem 0.75rem', borderRadius: 'var(--r-pill)',
+                          background: 'var(--accent)', color: 'var(--accent-fg)',
+                          border: 'none', cursor: isJoining ? 'default' : 'pointer',
+                          fontSize: '0.75rem', fontWeight: '600',
+                          fontFamily: 'var(--font)', flexShrink: 0,
+                          opacity: isJoining ? 0.6 : 1,
+                          transition: 'opacity var(--t-fast)',
+                        }}
+                      >
+                        {isJoining ? '…' : 'Join'}
+                      </button>
+                    )}
                   </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ margin: 0, fontWeight: '600', fontSize: '0.9rem', color: 'var(--text-1)', letterSpacing: 'var(--tracking)' }}>{campus.name}</p>
-                    <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-3)' }}>{campus.domain}</p>
-                  </div>
-                  <ChevronRight size={14} strokeWidth={2} color="var(--text-3)" />
-                </button>
-              ))}
+                )
+              })}
 
               {campuses.length === 0 && !loading && (
                 <div style={{ padding: '1.5rem', textAlign: 'center' }}>

@@ -57,9 +57,11 @@ supabase functions deploy send-push --no-verify-jwt
 Set its secrets (replace newlines in the private key with literal `\n`, then wrap in quotes):
 
 ```bash
+
 supabase secrets set FCM_PROJECT_ID=your-firebase-project-id
 supabase secrets set FCM_CLIENT_EMAIL=firebase-adminsdk-xxx@your-project.iam.gserviceaccount.com
 supabase secrets set FCM_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMII...\n-----END PRIVATE KEY-----\n"
+
 ```
 
 ## 6. Android APK (Capacitor)

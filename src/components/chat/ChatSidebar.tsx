@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
-import { motion } from 'framer-motion'
-import { MessageSquare, Search, Plus, RefreshCw, WifiOff } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { MessageSquare, Search, Plus, RefreshCw, WifiOff, X, Users, Check } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { getCached, setCached } from '../../hooks/useCache'
 import { useToast } from '../shared/Toast'
@@ -12,6 +12,7 @@ interface Conversation {
   members: { user_id: string; users: { username: string; avatar_url?: string | null } }[]
 }
 interface PendingRequest { id: string; requester_id: string; users: { username: string; avatar_url?: string | null } }
+interface Connection { id: string; username: string; avatar_url?: string | null }
 
 const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; activeConversationId?: string; fullWidth?: boolean }> = ({ onSelectConversation, activeConversationId, fullWidth }) => {
   const { user } = useAuth()
@@ -21,6 +22,7 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
   const [loading, setLoading] = useState(() => getCached<Conversation[]>('conversations') === null)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [showGroupModal, setShowGroupModal] = useState(false)
 
   useEffect(() => {
     if (user) {
@@ -86,7 +88,7 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
             <IconBtn onClick={() => { setLoading(true); fetchConversations(); fetchPendingRequests() }} aria-label="Refresh">
               <RefreshCw size={15} strokeWidth={2} />
             </IconBtn>
-            <IconBtn onClick={() => showToast('Find someone on Discover to start a chat')} aria-label="New conversation">
+            <IconBtn onClick={() => setShowGroupModal(true)} aria-label="New group chat">
               <Plus size={15} strokeWidth={2} />
             </IconBtn>
           </div>
@@ -229,6 +231,17 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
           })
         )}
       </div>
+
+      <AnimatePresence>
+        {showGroupModal && (
+          <CreateGroupModal
+            userId={user?.id ?? ''}
+            onClose={() => setShowGroupModal(false)}
+            onCreated={(id) => { setShowGroupModal(false); fetchConversations(); onSelectConversation(id) }}
+            showToast={showToast}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }
@@ -249,5 +262,152 @@ const IconBtn: React.FC<{ onClick?: () => void; children: React.ReactNode; 'aria
     {children}
   </button>
 )
+
+const CreateGroupModal: React.FC<{
+  userId: string
+  onClose: () => void
+  onCreated: (id: string) => void
+  showToast: (msg: string) => void
+}> = ({ userId, onClose, onCreated, showToast }) => {
+  const [connections, setConnections] = useState<Connection[]>([])
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [groupName, setGroupName] = useState('')
+  const [loadingConns, setLoadingConns] = useState(true)
+  const [creating, setCreating] = useState(false)
+
+  useEffect(() => {
+    if (!userId) return
+    const fetch = async () => {
+      const { data } = await supabase
+        .from('connections')
+        .select('requester_id, receiver_id, requester:requester_id(username, avatar_url), receiver:receiver_id(username, avatar_url)')
+        .eq('status', 'connected')
+        .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
+      if (data) {
+        const list: Connection[] = data.map((c: any) => {
+          const isRequester = c.requester_id === userId
+          const other = isRequester ? c.receiver : c.requester
+          const otherId = isRequester ? c.receiver_id : c.requester_id
+          return { id: otherId, username: other?.username ?? 'Unknown', avatar_url: other?.avatar_url }
+        })
+        setConnections(list)
+      }
+      setLoadingConns(false)
+    }
+    fetch()
+  }, [userId])
+
+  const toggle = (id: string) => setSelected(prev => {
+    const next = new Set(prev)
+    next.has(id) ? next.delete(id) : next.add(id)
+    return next
+  })
+
+  const handleCreate = async () => {
+    if (selected.size < 2 || !groupName.trim()) return
+    setCreating(true)
+    const { data: conv, error } = await supabase
+      .from('conversations')
+      .insert({ type: 'group', name: groupName.trim() })
+      .select('id')
+      .single()
+    if (error || !conv) { showToast('Failed to create group'); setCreating(false); return }
+    const members = [userId, ...Array.from(selected)].map(uid => ({ conversation_id: conv.id, user_id: uid }))
+    const { error: memErr } = await supabase.from('conversation_members').insert(members)
+    if (memErr) { showToast('Group created but members failed to add'); setCreating(false); return }
+    onCreated(conv.id)
+  }
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 500, padding: '1rem' }}>
+      <motion.div
+        initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.94, opacity: 0 }}
+        transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
+        style={{ background: 'var(--glass-modal)', backdropFilter: 'blur(30px) saturate(180%)', WebkitBackdropFilter: 'blur(30px) saturate(180%)', border: '1px solid var(--glass-border)', borderRadius: 'var(--r-xl)', width: '100%', maxWidth: 420, boxShadow: 'var(--shadow-lg)', display: 'flex', flexDirection: 'column', maxHeight: '80vh' }}
+      >
+        {/* Header */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1.25rem 1.25rem 0.875rem', borderBottom: '1px solid var(--sep-2)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
+            <Users size={18} strokeWidth={2} color="var(--text-1)" />
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '700', letterSpacing: 'var(--tracking-tight)', color: 'var(--text-1)' }}>New Group Chat</h3>
+          </div>
+          <button onClick={onClose} style={{ background: 'var(--bg-3)', border: 'none', borderRadius: 'var(--r-sm)', width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-2)' }}>
+            <X size={14} strokeWidth={2} />
+          </button>
+        </div>
+
+        {/* Group name */}
+        <div style={{ padding: '1rem 1.25rem 0.5rem' }}>
+          <input
+            placeholder="Group name…"
+            value={groupName}
+            onChange={e => setGroupName(e.target.value)}
+            style={{ width: '100%', padding: '0.65rem 0.875rem', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', background: 'var(--bg-2)', color: 'var(--text-1)', fontSize: '0.875rem', outline: 'none', fontFamily: 'var(--font)', letterSpacing: 'var(--tracking)', transition: 'border-color var(--t-fast)' }}
+            onFocus={e => e.target.style.borderColor = 'var(--sep)'}
+            onBlur={e => e.target.style.borderColor = 'var(--sep-2)'}
+          />
+        </div>
+
+        {/* Member count hint */}
+        <p style={{ margin: '0 1.25rem 0.5rem', fontSize: '0.72rem', color: 'var(--text-3)', fontWeight: '500' }}>
+          {selected.size === 0 ? 'Select at least 2 people' : `${selected.size} selected`}
+        </p>
+
+        {/* Connections list */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '0 0.5rem 0.5rem' }}>
+          {loadingConns ? (
+            [1, 2, 3].map(i => (
+              <div key={i} style={{ margin: '0 0.5rem 2px', padding: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem', borderRadius: 'var(--r-sm)' }}>
+                <div className="shimmer" style={{ width: 38, height: 38, borderRadius: 'var(--r-pill)', flexShrink: 0 }} />
+                <div className="shimmer" style={{ height: 11, width: '45%', borderRadius: 6 }} />
+              </div>
+            ))
+          ) : connections.length === 0 ? (
+            <div style={{ padding: '2rem', textAlign: 'center' }}>
+              <p style={{ fontSize: '0.875rem', color: 'var(--text-3)' }}>No connections yet.</p>
+            </div>
+          ) : (
+            connections.map(conn => {
+              const isSelected = selected.has(conn.id)
+              return (
+                <motion.div
+                  key={conn.id}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => toggle(conn.id)}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.625rem 0.875rem', borderRadius: 'var(--r-lg)', cursor: 'pointer', background: isSelected ? 'var(--accent-2)' : 'transparent', transition: 'background var(--t-fast)', margin: '1px 0.25rem' }}
+                  onMouseEnter={e => { if (!isSelected) (e.currentTarget as HTMLDivElement).style.background = 'var(--bg-2)' }}
+                  onMouseLeave={e => { if (!isSelected) (e.currentTarget as HTMLDivElement).style.background = 'transparent' }}
+                >
+                  <div style={{ width: 38, height: 38, borderRadius: 'var(--r-pill)', background: 'var(--bg-3)', border: '1px solid var(--sep-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '0.9rem', color: 'var(--text-1)', overflow: 'hidden', flexShrink: 0 }}>
+                    {conn.avatar_url ? <img src={conn.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : conn.username[0].toUpperCase()}
+                  </div>
+                  <span style={{ flex: 1, fontSize: '0.9rem', fontWeight: '500', color: 'var(--text-1)', letterSpacing: 'var(--tracking)' }}>{conn.username}</span>
+                  <div style={{ width: 20, height: 20, borderRadius: 'var(--r-pill)', border: `2px solid ${isSelected ? 'var(--accent)' : 'var(--sep)'}`, background: isSelected ? 'var(--accent)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, transition: 'all var(--t-fast)' }}>
+                    {isSelected && <Check size={11} strokeWidth={3} color="var(--accent-fg)" />}
+                  </div>
+                </motion.div>
+              )
+            })
+          )}
+        </div>
+
+        {/* Footer */}
+        <div style={{ padding: '0.875rem 1.25rem', borderTop: '1px solid var(--sep-2)', display: 'flex', gap: '0.625rem' }}>
+          <button onClick={onClose} style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', background: 'transparent', color: 'var(--text-1)', fontWeight: '500', cursor: 'pointer', fontFamily: 'var(--font)', fontSize: '0.875rem', transition: 'background var(--t-fast)' }}
+            onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
+            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+          >Cancel</button>
+          <button
+            onClick={handleCreate}
+            disabled={selected.size < 2 || !groupName.trim() || creating}
+            style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--r-lg)', border: 'none', background: 'var(--accent)', color: 'var(--accent-fg)', fontWeight: '600', cursor: (selected.size < 2 || !groupName.trim() || creating) ? 'default' : 'pointer', fontFamily: 'var(--font)', fontSize: '0.875rem', opacity: (selected.size < 2 || !groupName.trim() || creating) ? 0.5 : 1, transition: 'opacity var(--t-fast)' }}
+          >
+            {creating ? 'Creating…' : 'Create Group'}
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  )
+}
 
 export default ChatSidebar

@@ -1,13 +1,19 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
-import { motion } from 'framer-motion'
-import { MapPin, Coffee, ArrowRight } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { MapPin, Coffee, ArrowRight, Trash2 } from 'lucide-react'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../shared/Toast'
 
-interface Cafe { id: string; name: string; description: string; location: string; image_url: string | null; cover_url?: string; photos?: string[]; vibe_tags: string[]; discount_percent: number; campus_id: string }
+interface Cafe { id: string; name: string; description: string; location: string; image_url: string | null; cover_url?: string; photos?: string[]; vibe_tags: string[]; discount_percent: number; campus_id: string; owner_id: string }
 
 const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe) => void }> = ({ campusId, onReserve }) => {
+  const { user } = useAuth()
+  const { showToast } = useToast()
   const [cafes, setCafes] = useState<Cafe[]>([])
   const [loading, setLoading] = useState(true)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => { fetchCafes() }, [campusId])
 
@@ -18,6 +24,19 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
     const { data, error } = await query
     if (!error && data) setCafes(data)
     setLoading(false)
+  }
+
+  const handleDeleteCafe = async (cafeId: string) => {
+    setDeleting(true)
+    const { error } = await supabase.from('cafes').delete().eq('id', cafeId).eq('owner_id', user!.id)
+    if (error) {
+      showToast('Failed to delete cafe')
+    } else {
+      setCafes(prev => prev.filter(c => c.id !== cafeId))
+      showToast('Cafe removed')
+    }
+    setDeleting(false)
+    setConfirmDeleteId(null)
   }
 
   return (
@@ -79,6 +98,23 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
                     {cafe.photos.length} Photos
                   </div>
                 )}
+                {cafe.owner_id === user?.id && (
+                  <button
+                    onClick={e => { e.stopPropagation(); setConfirmDeleteId(cafe.id) }}
+                    style={{
+                      position: 'absolute', top: '0.625rem', right: '0.625rem',
+                      width: 32, height: 32, borderRadius: 'var(--r-sm)',
+                      background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)',
+                      border: 'none', cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      color: '#fff', transition: 'background 0.15s',
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(239,68,68,0.85)'}
+                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.55)'}
+                  >
+                    <Trash2 size={14} strokeWidth={2} />
+                  </button>
+                )}
               </div>
 
               <div style={{ padding: '1.25rem' }}>
@@ -129,6 +165,42 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
           )}
         </div>
       )}
+
+      {/* Confirm delete modal */}
+      <AnimatePresence>
+        {confirmDeleteId && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.94, opacity: 0 }}
+              transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+              style={{ background: 'var(--glass-modal)', backdropFilter: 'blur(30px)', WebkitBackdropFilter: 'blur(30px)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', padding: '1.75rem', width: '100%', maxWidth: 360, textAlign: 'center', boxShadow: 'var(--shadow-lg)' }}
+            >
+              <div style={{ width: 48, height: 48, borderRadius: 'var(--r-lg)', background: 'rgba(239,68,68,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem' }}>
+                <Trash2 size={22} strokeWidth={2} color="var(--red)" />
+              </div>
+              <h3 style={{ fontSize: '1rem', fontWeight: '700', color: 'var(--text-1)', marginBottom: '0.4rem', letterSpacing: 'var(--tracking-tight)' }}>Delete this cafe?</h3>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-3)', marginBottom: '1.5rem', lineHeight: '1.5' }}>
+                This will remove the listing for all users. This cannot be undone.
+              </p>
+              <div style={{ display: 'flex', gap: '0.625rem' }}>
+                <button
+                  onClick={() => setConfirmDeleteId(null)}
+                  style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', background: 'transparent', color: 'var(--text-1)', fontWeight: '500', cursor: 'pointer', fontFamily: 'var(--font)', fontSize: '0.875rem' }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                >Cancel</button>
+                <button
+                  onClick={() => handleDeleteCafe(confirmDeleteId)}
+                  disabled={deleting}
+                  style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--r-lg)', border: 'none', background: 'var(--red)', color: '#fff', fontWeight: '600', cursor: deleting ? 'default' : 'pointer', fontFamily: 'var(--font)', fontSize: '0.875rem', opacity: deleting ? 0.6 : 1 }}
+                >
+                  {deleting ? 'Deleting…' : 'Delete'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

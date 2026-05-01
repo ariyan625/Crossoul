@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { MessageSquare, Share2, UserPlus, Shield, MoreHorizontal, Globe, User, RefreshCw, WifiOff, Feather, Heart } from 'lucide-react'
+import { MessageSquare, Share2, UserPlus, Shield, MoreHorizontal, Globe, User, RefreshCw, WifiOff, Feather, Heart, Trash2 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useScrollMemory } from '../../hooks/useScrollMemory'
 import { appEvents } from '../../events'
@@ -38,6 +38,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
   const [connections, setConnections] = useState<{ id: string; status: string }[]>([])
   // likes: postId → { count, liked }
   const [likes, setLikes] = useState<Record<string, { count: number; liked: boolean }>>({})
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const { ref: scrollRef, save: saveScroll, restore: restoreScroll } = useScrollMemory(`posts:${campusId}`)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const isGlobal = !campusId || campusId === 'global'
@@ -195,6 +196,16 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
     }
   }
 
+  const handleDeletePost = async (postId: string) => {
+    setOpenMenuId(null)
+    setPosts(prev => prev.filter(p => p.id !== postId))
+    const { error } = await supabase.from('posts').delete().eq('id', postId).eq('user_id', user!.id)
+    if (error) {
+      showToast('Failed to delete post')
+      fetchPosts()
+    }
+  }
+
   if (loading) return (
     <div>
       {timedOut && (
@@ -239,7 +250,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
 
   return (
     <PullToRefresh onRefresh={fetchPosts}>
-      <div ref={scrollRef} onScroll={saveScroll} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dial-gap, 0.75rem)' }}>
+      <div ref={scrollRef} onScroll={saveScroll} onClick={() => openMenuId && setOpenMenuId(null)} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dial-gap, 0.75rem)' }}>
         <AnimatePresence initial={false}>
           {posts.map((post) => {
             const conn = connections.find(c => c.id === post.user_id)
@@ -304,6 +315,37 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate }) => {
                     </p>
                   </div>
 
+                  {!post._optimistic && isOwnPost && (
+                    <div style={{ position: 'relative' }}>
+                      <button
+                        onClick={e => { e.stopPropagation(); setOpenMenuId(p => p === post.id ? null : post.id) }}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: '0.35rem', borderRadius: 'var(--r-sm)', display: 'flex', alignItems: 'center', minWidth: 44, minHeight: 44, justifyContent: 'center' }}
+                      >
+                        <MoreHorizontal size={16} strokeWidth={2} />
+                      </button>
+                      <AnimatePresence>
+                        {openMenuId === post.id && (
+                          <motion.div
+                            initial={{ opacity: 0, scale: 0.92, y: -4 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.92, y: -4 }}
+                            transition={{ duration: 0.13 }}
+                            onClick={e => e.stopPropagation()}
+                            style={{ position: 'absolute', top: '110%', right: 0, zIndex: 50, minWidth: 140, background: 'var(--glass-modal)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)', boxShadow: 'var(--shadow-lg)', overflow: 'hidden' }}
+                          >
+                            <button
+                              onClick={() => handleDeletePost(post.id)}
+                              style={{ width: '100%', padding: '0.7rem 1rem', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--red)', fontSize: '0.875rem', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '0.6rem', fontFamily: 'var(--font)', textAlign: 'left' }}
+                              onMouseEnter={e => e.currentTarget.style.background = 'rgba(239,68,68,0.08)'}
+                              onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                            >
+                              <Trash2 size={14} strokeWidth={2} /> Delete post
+                            </button>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  )}
                   {!post._optimistic && !isOwnPost && !post.is_anonymous && (
                     isPending ? (
                       <span style={{
