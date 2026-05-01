@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Send, Paperclip, ChevronLeft, AlertCircle, Smile, Mic, X, Palette, Image as ImageIcon, Reply, Trash2, CheckSquare } from 'lucide-react'
+import { Send, Paperclip, ChevronLeft, AlertCircle, Smile, Mic, MicOff, X, Palette, Image as ImageIcon, Reply, Trash2, CheckSquare, Square } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { getCached, setCached } from '../../hooks/useCache'
 import { compressImage } from '../../lib/imageCompression'
@@ -16,7 +16,7 @@ interface Message {
   sender_id: string
   content: string | null
   media_url: string | null
-  media_type: 'image' | 'video' | null
+  media_type: 'image' | 'video' | 'audio' | null
   created_at: string
   sender: { username: string; avatar_url?: string | null }
   _status?: MsgStatus
@@ -256,6 +256,13 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const [draft, setDraft] = useState('')
   const [loading, setLoading] = useState(true)
   const [uploadingMedia, setUploadingMedia] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const audioChunksRef = useRef<BlobPart[]>([])
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [typingUsers, setTypingUsers] = useState<string[]>([])
   const [showEmoji, setShowEmoji] = useState(false)
   const [showCustomize, setShowCustomize] = useState(false)
@@ -817,6 +824,63 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         await doSend({ url: publicUrl, type: file.type.startsWith('image/') ? 'image' : 'video' })
       }
     } finally { setUploadingMedia(false) }
+  }
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      audioChunksRef.current = []
+      const mr = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4' })
+      mr.ondataavailable = e => { if (e.data.size > 0) audioChunksRef.current.push(e.data) }
+      mr.onstop = () => {
+        stream.getTracks().forEach(t => t.stop())
+        const blob = new Blob(audioChunksRef.current, { type: mr.mimeType })
+        setAudioBlob(blob)
+        setAudioPreviewUrl(URL.createObjectURL(blob))
+      }
+      mr.start(100)
+      mediaRecorderRef.current = mr
+      setIsRecording(true)
+      setRecordingSeconds(0)
+      recordingTimerRef.current = setInterval(() => setRecordingSeconds(s => s + 1), 1000)
+    } catch {
+      // mic permission denied — silently ignore
+    }
+  }
+
+  const stopRecording = () => {
+    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current)
+    mediaRecorderRef.current?.stop()
+    setIsRecording(false)
+  }
+
+  const cancelRecording = () => {
+    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current)
+    mediaRecorderRef.current?.stream.getTracks().forEach(t => t.stop())
+    mediaRecorderRef.current?.stop()
+    setIsRecording(false)
+    setAudioBlob(null)
+    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl)
+    setAudioPreviewUrl(null)
+  }
+
+  const sendVoiceNote = async () => {
+    if (!audioBlob || !user) return
+    setUploadingMedia(true)
+    try {
+      const ext = audioBlob.type.includes('webm') ? 'webm' : 'm4a'
+      const filePath = `${user.id}/${Date.now()}.${ext}`
+      const { error } = await supabase.storage.from('chat-media').upload(filePath, audioBlob, { contentType: audioBlob.type })
+      if (!error) {
+        const { data: { publicUrl } } = supabase.storage.from('chat-media').getPublicUrl(filePath)
+        await doSend({ url: publicUrl, type: 'audio' } as any)
+      }
+    } finally {
+      setUploadingMedia(false)
+      if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl)
+      setAudioPreviewUrl(null)
+      setAudioBlob(null)
+    }
   }
 
   const isNearBottom = () => {
@@ -1575,7 +1639,18 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     <div style={{ marginBottom: displayContent ? '0.4rem' : 0, borderRadius: 12, overflow: 'hidden' }}>
                       {msg.media_type === 'image'
                         ? <ProgressiveImage src={msg.media_url} borderRadius={12} />
-                        : <video src={msg.media_url} controls style={{ width: '100%', display: 'block', borderRadius: 12 }} />}
+                        : msg.media_type === 'audio'
+                          ? (
+                            <div style={{ padding: '0.5rem 0.25rem', minWidth: 200 }}>
+                              <audio
+                                src={msg.media_url}
+                                controls
+                                style={{ width: '100%', height: 36, opacity: 0.9 }}
+                                preload="metadata"
+                              />
+                            </div>
+                          )
+                          : <video src={msg.media_url} controls style={{ width: '100%', display: 'block', borderRadius: 12 }} />}
                     </div>
                   )}
 
@@ -1894,22 +1969,27 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
             </button>
           </div>
 
-          {/* Send / Mic button */}
+          {/* Send / Mic / Stop button */}
           <button
             type="button"
             onMouseDown={e => e.preventDefault()}
-            onClick={() => { if (draft.trim()) doSend() }}
+            onClick={() => {
+              if (draft.trim()) { doSend(); return }
+              if (isRecording) stopRecording()
+              else startRecording()
+            }}
             style={{
               width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
-              background: draft.trim() ? 'var(--chat-out, #2563EB)' : 'var(--bg-3)',
-              color: draft.trim() ? '#fff' : 'var(--text-3)',
+              background: draft.trim() ? 'var(--chat-out, #2563EB)' : isRecording ? 'rgba(239,68,68,0.9)' : 'var(--bg-3)',
+              color: (draft.trim() || isRecording) ? '#fff' : 'var(--text-3)',
               border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
               cursor: 'pointer',
               transition: 'background 0.18s, color 0.18s',
-              boxShadow: draft.trim() ? '0 2px 8px rgba(42,171,238,0.35)' : 'none',
+              boxShadow: draft.trim() ? '0 2px 8px rgba(42,171,238,0.35)' : isRecording ? '0 0 0 4px rgba(239,68,68,0.2)' : 'none',
+              animation: isRecording ? 'pulse 1.2s ease-in-out infinite' : 'none',
             }}
           >
-            {draft.trim() ? <Send size={18} strokeWidth={2} /> : <Mic size={18} strokeWidth={1.75} />}
+            {draft.trim() ? <Send size={18} strokeWidth={2} /> : isRecording ? <Square size={16} strokeWidth={2} fill="white" /> : <Mic size={18} strokeWidth={1.75} />}
           </button>
         </div>
 
@@ -1920,6 +2000,55 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
           accept="image/*,video/*"
           style={{ display: 'none' }}
         />
+
+        {/* Recording timer bar */}
+        <AnimatePresence>
+          {isRecording && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }} animate={{ height: 48, opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0 1rem', borderTop: '1px solid var(--sep-2)', overflow: 'hidden' }}
+            >
+              <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--red)', flexShrink: 0, animation: 'pulse 1s ease-in-out infinite' }} />
+              <span style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--red)', fontFamily: 'var(--font)', fontVariantNumeric: 'tabular-nums' }}>
+                {String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}
+              </span>
+              <span style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text-3)' }}>Recording… tap stop to finish</span>
+              <button onClick={cancelRecording} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', padding: '0.25rem' }}>
+                <X size={16} strokeWidth={2} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Audio preview bar */}
+        <AnimatePresence>
+          {audioPreviewUrl && !isRecording && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }} animate={{ height: 64, opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', padding: '0 1rem', borderTop: '1px solid var(--sep-2)', overflow: 'hidden' }}
+            >
+              <button onClick={cancelRecording} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', flexShrink: 0, padding: '0.25rem' }}>
+                <X size={16} strokeWidth={2} />
+              </button>
+              <audio src={audioPreviewUrl} controls style={{ flex: 1, height: 36 }} preload="auto" />
+              <button
+                onClick={sendVoiceNote}
+                disabled={uploadingMedia}
+                style={{
+                  width: 40, height: 40, borderRadius: '50%', flexShrink: 0,
+                  background: 'var(--chat-out, #2563EB)', color: '#fff',
+                  border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  cursor: uploadingMedia ? 'default' : 'pointer',
+                  opacity: uploadingMedia ? 0.6 : 1,
+                }}
+              >
+                {uploadingMedia ? <div className="loading-spinner" style={{ width: 16, height: 16, borderWidth: 2, borderColor: '#fff', borderTopColor: 'transparent' }} /> : <Send size={16} strokeWidth={2} />}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>}
 
       {/* ── Wallpaper Preview Modal ── */}

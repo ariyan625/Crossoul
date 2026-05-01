@@ -3,6 +3,8 @@ import KindredLayout from './components/layout/KindredLayout'
 import AuthTest from './pages/AuthTest'
 import PostDraft from './components/social/PostDraft'
 import PostList from './components/social/PostList'
+import BulletinBoard from './components/social/BulletinBoard'
+import ResonanceMatching from './components/discovery/ResonanceMatching'
 import ReservationModal from './components/shared/ReservationModal'
 import OnboardingBanner from './components/shared/OnboardingBanner'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -37,6 +39,7 @@ function App() {
   const [selectedCampusId, setSelectedCampusId] = useState<string | null>(null)
   const [targetConversationId, setTargetConversationId] = useState<string | null>(null)
   const [isFirstPostMode, setIsFirstPostMode] = useState(false)
+  const [circleTab, setCircleTab] = useState<'feed' | 'board'>('feed')
   const [showAuth, setShowAuth] = useState(false)
   const [selectedCafe, setSelectedCafe] = useState<any>(null)
   const [hasPosted, setHasPosted] = useState(() => !!localStorage.getItem('cx:has-posted'))
@@ -353,6 +356,7 @@ function App() {
       <AnimatePresence mode="wait">
         {activeView === 'discovery' && (
           <motion.div key="discovery" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+            <ResonanceMatching onNavigate={(view, data) => handleViewChange(view, undefined, false, data)} />
             <CommunityDiscovery onSelect={(id, isNew) => handleViewChange('communal', id, isNew)} onSkipToGlobal={() => handleViewChange('global')} />
           </motion.div>
         )}
@@ -377,20 +381,49 @@ function App() {
 
         {activeView === 'communal' && selectedCampusId && (
           <motion.div key={`circle-${selectedCampusId}`} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-            <div style={{ marginBottom: '0.75rem' }}>
-              {isFirstPostMode && (
-                <div style={{
-                  padding: '0.75rem 1rem', background: 'var(--bg-2)',
-                  border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)',
-                  marginBottom: '0.75rem', color: 'var(--text-2)',
-                  fontSize: '0.875rem', fontWeight: '500', textAlign: 'center'
-                }}>
-                  You pioneered this circle. Be the first to pulse a thought.
-                </div>
-              )}
-              <PostDraft campusId={selectedCampusId} onPostCreated={() => setIsFirstPostMode(false)} initialExpanded={isFirstPostMode} />
+            {/* Circle tabs */}
+            <div style={{ display: 'flex', gap: '0.375rem', marginBottom: '1rem', padding: '0.25rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)' }}>
+              {(['feed', 'board'] as const).map(tab => (
+                <button
+                  key={tab}
+                  onClick={() => setCircleTab(tab)}
+                  style={{
+                    flex: 1, padding: '0.5rem 0', borderRadius: 'var(--r-md)',
+                    border: 'none', fontFamily: 'var(--font)',
+                    background: circleTab === tab ? 'var(--bg)' : 'transparent',
+                    color: circleTab === tab ? 'var(--text-1)' : 'var(--text-3)',
+                    fontWeight: circleTab === tab ? '600' : '400',
+                    fontSize: '0.82rem', cursor: 'pointer',
+                    letterSpacing: 'var(--tracking)',
+                    boxShadow: circleTab === tab ? 'var(--shadow-sm)' : 'none',
+                    transition: 'all 0.15s',
+                  }}
+                >
+                  {tab === 'feed' ? 'Feed' : 'Board'}
+                </button>
+              ))}
             </div>
-            <PostList campusId={selectedCampusId} onNavigate={(view, data) => handleViewChange(view, undefined, false, data)} />
+
+            {circleTab === 'feed' ? (
+              <>
+                <div style={{ marginBottom: '0.75rem' }}>
+                  {isFirstPostMode && (
+                    <div style={{
+                      padding: '0.75rem 1rem', background: 'var(--bg-2)',
+                      border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)',
+                      marginBottom: '0.75rem', color: 'var(--text-2)',
+                      fontSize: '0.875rem', fontWeight: '500', textAlign: 'center'
+                    }}>
+                      You pioneered this circle. Be the first to pulse a thought.
+                    </div>
+                  )}
+                  <PostDraft campusId={selectedCampusId} onPostCreated={() => setIsFirstPostMode(false)} initialExpanded={isFirstPostMode} />
+                </div>
+                <PostList campusId={selectedCampusId} onNavigate={(view, data) => handleViewChange(view, undefined, false, data)} />
+              </>
+            ) : (
+              <BulletinBoard campusId={selectedCampusId} />
+            )}
           </motion.div>
         )}
 

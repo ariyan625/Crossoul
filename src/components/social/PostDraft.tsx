@@ -4,8 +4,8 @@ import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../shared/Toast'
 import { appEvents } from '../../events'
 import { hapticLight, hapticSuccess, hapticError } from '../../hooks/useHaptics'
-import { motion } from 'framer-motion'
-import { User, ShieldCheck, Image, X, Loader2, Send } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { User, ShieldCheck, Image, X, Loader2, Send, BarChart2, Clock, FlameKindling, Plus, Trash2 } from 'lucide-react'
 import { compressImage } from '../../lib/imageCompression'
 
 interface PostDraftProps {
@@ -14,64 +14,91 @@ interface PostDraftProps {
   initialExpanded?: boolean
 }
 
+type DraftMode = 'post' | 'poll' | 'capsule' | 'confession'
+
 const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialExpanded = false }) => {
   const { user, profile } = useAuth()
   const { showToast } = useToast()
   const [isExpanded, setIsExpanded] = useState(initialExpanded)
+  const [mode, setMode] = useState<DraftMode>('post')
   const [content, setContent] = useState('')
   const [isAnonymous, setIsAnonymous] = useState(false)
   const [loading, setLoading] = useState(false)
   const [media, setMedia] = useState<{ url: string; type: 'image' | 'video' } | null>(null)
   const [uploadingMedia, setUploadingMedia] = useState(false)
+  // Poll state
+  const [pollOptions, setPollOptions] = useState(['', ''])
+  const [pollEndsAt, setPollEndsAt] = useState('')
+  // Capsule state
+  const [publishAt, setPublishAt] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (!user || (!content.trim() && !media)) return
+  const isCircle = campusId && campusId !== 'home' && campusId !== 'global'
 
+  const reset = () => {
+    setContent(''); setMedia(null); setMode('post')
+    setPollOptions(['', '']); setPollEndsAt(''); setPublishAt('')
+    setIsAnonymous(false); setIsExpanded(false)
+  }
+
+  const canSubmit = () => {
+    if (loading || uploadingMedia) return false
+    if (mode === 'poll') return content.trim().length > 0 && pollOptions.filter(o => o.trim()).length >= 2
+    return !!content.trim() || !!media
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user || !canSubmit()) return
     hapticLight()
     setLoading(true)
 
-    const tempId = `temp-${Date.now()}`
     const campusId_ = (campusId === 'home' || campusId === 'global') ? null : campusId
+    const postType = mode === 'confession' ? 'confession' : mode === 'poll' ? 'poll' : 'post'
+    const isAnon = mode === 'confession' ? true : isAnonymous
+    const capsuleDate = mode === 'capsule' && publishAt ? new Date(publishAt).toISOString() : null
 
     appEvents.emit('post:optimistic', {
-      id: tempId,
-      user_id: user.id,
-      campus_id: campusId_,
-      content: content.trim(),
-      is_anonymous: isAnonymous,
-      alias_name: isAnonymous ? (profile?.alias_name ?? 'Anonymous') : null,
-      media_url: media?.url ?? null,
-      media_type: media?.type ?? null,
+      id: `temp-${Date.now()}`,
+      user_id: user.id, campus_id: campusId_,
+      content: content.trim(), is_anonymous: isAnon,
+      alias_name: isAnon ? (profile?.alias_name ?? 'Anonymous') : null,
+      media_url: media?.url ?? null, media_type: media?.type ?? null,
       created_at: new Date().toISOString(),
       users: { username: profile?.username ?? 'You' },
+      post_type: postType, publish_at: capsuleDate,
       _optimistic: true,
     })
 
-    setContent('')
-    setMedia(null)
-    setIsExpanded(false)
+    reset()
     onPostCreated()
 
-    const { error } = await supabase.from('posts').insert({
-      user_id: user.id,
-      campus_id: campusId_,
-      content: content.trim(),
-      is_anonymous: isAnonymous,
-      alias_name: isAnonymous ? profile?.alias_name : null,
-      media_url: media?.url ?? null,
-      media_type: media?.type ?? null,
-    })
+    const { data: post, error } = await supabase.from('posts').insert({
+      user_id: user.id, campus_id: campusId_,
+      content: content.trim() || null,
+      is_anonymous: isAnon,
+      alias_name: isAnon ? profile?.alias_name : null,
+      media_url: media?.url ?? null, media_type: media?.type ?? null,
+      post_type: postType,
+      publish_at: capsuleDate,
+    }).select('id').single()
 
     if (error) {
       hapticError()
-      showToast('Failed to post. Check your connection and try again.', 'error')
+      showToast('Failed to post.', 'error')
+    } else if (post && mode === 'poll') {
+      const validOptions = pollOptions.filter(o => o.trim()).map(text => ({ text: text.trim(), votes: 0 }))
+      await supabase.from('post_polls').insert({
+        post_id: post.id,
+        options: validOptions,
+        ends_at: pollEndsAt ? new Date(pollEndsAt).toISOString() : null,
+      })
+      hapticSuccess()
+      showToast('Poll posted!', 'success')
     } else {
       hapticSuccess()
-      showToast('Posted.', 'success')
+      showToast(mode === 'capsule' ? '⏰ Time capsule set!' : 'Posted.', 'success')
     }
-
     setLoading(false)
   }
 
@@ -107,9 +134,26 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           <User size={16} strokeWidth={2} />
         </div>
         <span style={{ flex: 1, fontSize: '0.9rem', color: 'var(--text-3)' }}>Share a thought…</span>
-        <Image size={16} strokeWidth={2} color="var(--text-4)" />
+        <div style={{ display: 'flex', gap: '0.5rem', color: 'var(--text-4)' }}>
+          <Image size={15} strokeWidth={2} />
+          <BarChart2 size={15} strokeWidth={2} />
+          <Clock size={15} strokeWidth={2} />
+        </div>
       </div>
     )
+  }
+
+  const modeColor: Record<DraftMode, string> = {
+    post: 'var(--accent)',
+    poll: '#7C3AED',
+    capsule: '#F59E0B',
+    confession: '#EF4444',
+  }
+  const modeLabel: Record<DraftMode, string> = {
+    post: 'New post',
+    poll: '📊 Poll',
+    capsule: '⏰ Time Capsule',
+    confession: '🔥 Confession',
   }
 
   return (
@@ -119,26 +163,70 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
       transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
       style={{
         background: 'var(--bg-2)', padding: '1.25rem',
-        borderRadius: 'var(--r-lg)', border: '1px solid var(--sep)',
+        borderRadius: 'var(--r-lg)',
+        border: `1px solid ${mode !== 'post' ? modeColor[mode] + '60' : 'var(--sep)'}`,
         marginBottom: '0.75rem',
+        transition: 'border-color 0.2s',
       }}
     >
+      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.875rem' }}>
-        <span style={{ fontSize: '0.88rem', fontWeight: '600', color: 'var(--text-1)', letterSpacing: 'var(--tracking)' }}>New post</span>
-        <button onClick={() => setIsExpanded(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', padding: '0.25rem' }}>
+        <span style={{ fontSize: '0.88rem', fontWeight: '700', color: modeColor[mode], letterSpacing: 'var(--tracking)' }}>
+          {modeLabel[mode]}
+        </span>
+        <button onClick={reset} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', padding: '0.25rem' }}>
           <X size={16} strokeWidth={2} />
         </button>
       </div>
 
+      {/* Mode tabs */}
+      <div style={{ display: 'flex', gap: '0.375rem', marginBottom: '0.875rem', flexWrap: 'wrap' }}>
+        {(['post', 'poll', 'capsule'] as DraftMode[]).map(m => (
+          <button key={m} onClick={() => setMode(m)} style={{
+            padding: '0.3rem 0.65rem', borderRadius: 'var(--r-pill)',
+            border: `1px solid ${mode === m ? modeColor[m] : 'var(--sep-2)'}`,
+            background: mode === m ? modeColor[m] + '18' : 'transparent',
+            color: mode === m ? modeColor[m] : 'var(--text-3)',
+            fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
+            fontFamily: 'var(--font)', display: 'flex', alignItems: 'center', gap: '0.3rem',
+            transition: 'all 0.15s',
+          }}>
+            {m === 'post' && <Send size={11} strokeWidth={2} />}
+            {m === 'poll' && <BarChart2 size={11} strokeWidth={2} />}
+            {m === 'capsule' && <Clock size={11} strokeWidth={2} />}
+            {m === 'post' ? 'Post' : m === 'poll' ? 'Poll' : 'Capsule'}
+          </button>
+        ))}
+        {isCircle && (
+          <button onClick={() => setMode(mode === 'confession' ? 'post' : 'confession')} style={{
+            padding: '0.3rem 0.65rem', borderRadius: 'var(--r-pill)',
+            border: `1px solid ${mode === 'confession' ? modeColor.confession : 'var(--sep-2)'}`,
+            background: mode === 'confession' ? 'rgba(239,68,68,0.12)' : 'transparent',
+            color: mode === 'confession' ? modeColor.confession : 'var(--text-3)',
+            fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
+            fontFamily: 'var(--font)', display: 'flex', alignItems: 'center', gap: '0.3rem',
+            transition: 'all 0.15s',
+          }}>
+            <FlameKindling size={11} strokeWidth={2} /> Confess
+          </button>
+        )}
+      </div>
+
       <form onSubmit={handleSubmit}>
+        {/* Main textarea */}
         <textarea
-          placeholder="Share a thought…"
+          placeholder={
+            mode === 'poll' ? 'What are you polling about?' :
+            mode === 'capsule' ? 'Write a message to your future self or circle…' :
+            mode === 'confession' ? 'This is anonymous. Say it.' :
+            'Share a thought…'
+          }
           value={content}
           onChange={e => setContent(e.target.value)}
           autoFocus
-          required={!media}
           style={{
-            width: '100%', height: media ? 80 : 140, border: 'none', outline: 'none',
+            width: '100%', height: media ? 60 : mode === 'poll' ? 72 : 120,
+            border: 'none', outline: 'none',
             fontSize: '0.95rem', resize: 'none', fontFamily: 'var(--font)',
             color: 'var(--text-1)', background: 'var(--bg-3)',
             padding: '0.875rem 1rem', borderRadius: 'var(--r-lg)',
@@ -146,18 +234,82 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           }}
         />
 
+        {/* Poll options */}
+        <AnimatePresence>
+          {mode === 'poll' && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ overflow: 'hidden' }}>
+              <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                {pollOptions.map((opt, i) => (
+                  <div key={i} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                    <div style={{ width: 20, height: 20, borderRadius: '50%', border: '2px solid var(--sep)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: '0.65rem', fontWeight: '700', color: 'var(--text-3)' }}>
+                      {String.fromCharCode(65 + i)}
+                    </div>
+                    <input
+                      placeholder={`Option ${String.fromCharCode(65 + i)}`}
+                      value={opt}
+                      onChange={e => setPollOptions(prev => prev.map((o, j) => j === i ? e.target.value : o))}
+                      style={{ flex: 1, padding: '0.5rem 0.75rem', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', background: 'var(--bg-3)', color: 'var(--text-1)', fontSize: '0.875rem', outline: 'none', fontFamily: 'var(--font)' }}
+                    />
+                    {pollOptions.length > 2 && (
+                      <button type="button" onClick={() => setPollOptions(prev => prev.filter((_, j) => j !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', padding: '0.25rem', display: 'flex' }}>
+                        <Trash2 size={13} strokeWidth={2} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {pollOptions.length < 4 && (
+                  <button type="button" onClick={() => setPollOptions(prev => [...prev, ''])} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.625rem', background: 'none', border: '1px dashed var(--sep-2)', borderRadius: 'var(--r-lg)', color: 'var(--text-3)', cursor: 'pointer', fontSize: '0.8rem', fontFamily: 'var(--font)', width: 'fit-content' }}>
+                    <Plus size={12} strokeWidth={2} /> Add option
+                  </button>
+                )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
+                  <Clock size={12} strokeWidth={2} color="var(--text-3)" />
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>Ends:</span>
+                  <input type="datetime-local" value={pollEndsAt} onChange={e => setPollEndsAt(e.target.value)}
+                    style={{ fontSize: '0.75rem', background: 'var(--bg-3)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-sm)', padding: '0.25rem 0.5rem', color: 'var(--text-2)', outline: 'none', fontFamily: 'var(--font)' }}
+                  />
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Capsule datetime */}
+        <AnimatePresence>
+          {mode === 'capsule' && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ overflow: 'hidden' }}>
+              <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.625rem 0.875rem', background: 'rgba(245,158,11,0.08)', borderRadius: 'var(--r-lg)', border: '1px solid rgba(245,158,11,0.25)' }}>
+                <Clock size={14} strokeWidth={2} color="#F59E0B" />
+                <span style={{ fontSize: '0.8rem', color: '#F59E0B', fontWeight: '500', flexShrink: 0 }}>Unlocks on:</span>
+                <input
+                  type="datetime-local"
+                  value={publishAt}
+                  min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
+                  onChange={e => setPublishAt(e.target.value)}
+                  required={mode === 'capsule'}
+                  style={{ flex: 1, fontSize: '0.8rem', background: 'transparent', border: 'none', color: 'var(--text-1)', outline: 'none', fontFamily: 'var(--font)' }}
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Confession notice */}
+        <AnimatePresence>
+          {mode === 'confession' && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ overflow: 'hidden' }}>
+              <div style={{ marginTop: '0.5rem', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.08)', borderRadius: 'var(--r-lg)', fontSize: '0.75rem', color: 'var(--red)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <ShieldCheck size={12} strokeWidth={2} />
+                Posted completely anonymously — no alias, no trace.
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Media preview */}
         {media && (
           <div style={{ position: 'relative', marginTop: '0.75rem', borderRadius: 'var(--r-lg)', overflow: 'hidden', border: '1px solid var(--sep-2)' }}>
-            <button
-              type="button" onClick={() => setMedia(null)}
-              style={{
-                position: 'absolute', top: '0.5rem', right: '0.5rem',
-                background: 'rgba(0,0,0,0.6)', color: 'white',
-                border: 'none', borderRadius: 'var(--r-pill)',
-                width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                cursor: 'pointer', zIndex: 10,
-              }}
-            >
+            <button type="button" onClick={() => setMedia(null)} style={{ position: 'absolute', top: '0.5rem', right: '0.5rem', background: 'rgba(0,0,0,0.6)', color: 'white', border: 'none', borderRadius: 'var(--r-pill)', width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 10 }}>
               <X size={12} strokeWidth={2} />
             </button>
             {media.type === 'image'
@@ -168,55 +320,37 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.875rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept="image/*,video/*" style={{ display: 'none' }} />
-            <button
-              type="button" disabled={uploadingMedia} onClick={() => fileInputRef.current?.click()}
-              style={{
-                padding: '0.5rem', background: 'var(--bg-3)', border: 'none',
-                borderRadius: 'var(--r-sm)', color: 'var(--text-2)', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', transition: 'background var(--t-fast)',
-              }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-4)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-3)'}
-            >
-              <Image size={16} strokeWidth={2} />
-            </button>
-            <div style={{ width: 1, height: 16, background: 'var(--sep-2)' }} />
-            <button
-              type="button" onClick={() => setIsAnonymous(v => !v)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '0.4rem',
-                padding: '0.4rem 0.8rem', borderRadius: 'var(--r-pill)',
-                border: '1px solid var(--sep-2)',
-                background: isAnonymous ? 'var(--bg-3)' : 'transparent',
-                color: isAnonymous ? 'var(--text-1)' : 'var(--text-3)',
-                cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500',
-                fontFamily: 'var(--font)', transition: 'all var(--t-fast)',
-              }}
-            >
-              {isAnonymous ? <ShieldCheck size={14} strokeWidth={2} /> : <User size={14} strokeWidth={2} />}
-              {isAnonymous ? profile?.alias_name ?? 'Anonymous' : 'Public'}
-            </button>
+            {mode !== 'poll' && mode !== 'confession' && (
+              <>
+                <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept="image/*,video/*" style={{ display: 'none' }} />
+                <button type="button" disabled={uploadingMedia} onClick={() => fileInputRef.current?.click()} style={{ padding: '0.5rem', background: 'var(--bg-3)', border: 'none', borderRadius: 'var(--r-sm)', color: 'var(--text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', transition: 'background var(--t-fast)' }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-4)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-3)'}>
+                  <Image size={16} strokeWidth={2} />
+                </button>
+                <div style={{ width: 1, height: 16, background: 'var(--sep-2)' }} />
+              </>
+            )}
+            {mode !== 'confession' && (
+              <button type="button" onClick={() => setIsAnonymous(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.4rem 0.8rem', borderRadius: 'var(--r-pill)', border: '1px solid var(--sep-2)', background: isAnonymous ? 'var(--bg-3)' : 'transparent', color: isAnonymous ? 'var(--text-1)' : 'var(--text-3)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '500', fontFamily: 'var(--font)', transition: 'all var(--t-fast)' }}>
+                {isAnonymous ? <ShieldCheck size={14} strokeWidth={2} /> : <User size={14} strokeWidth={2} />}
+                {isAnonymous ? profile?.alias_name ?? 'Anonymous' : 'Public'}
+              </button>
+            )}
           </div>
 
-          <button
-            type="submit"
-            disabled={loading || uploadingMedia || (!content.trim() && !media)}
-            style={{
-              background: (loading || uploadingMedia || (!content.trim() && !media)) ? 'var(--bg-4)' : 'var(--accent)',
-              color: (loading || uploadingMedia || (!content.trim() && !media)) ? 'var(--text-3)' : 'var(--accent-fg)',
-              border: 'none', padding: '0.6rem 1.4rem',
-              borderRadius: 'var(--r-pill)', fontWeight: '600',
-              cursor: (loading || uploadingMedia || (!content.trim() && !media)) ? 'default' : 'pointer',
-              display: 'flex', alignItems: 'center', gap: '0.4rem',
-              fontSize: '0.875rem', fontFamily: 'var(--font)',
-              transition: 'background var(--t-fast)', letterSpacing: 'var(--tracking)',
-            }}
-          >
-            {loading
-              ? <Loader2 size={14} strokeWidth={2} className="animate-spin" />
-              : <Send size={14} strokeWidth={2} />}
-            {loading ? 'Posting…' : 'Post'}
+          <button type="submit" disabled={!canSubmit()} style={{
+            background: canSubmit() ? modeColor[mode] : 'var(--bg-4)',
+            color: canSubmit() ? '#fff' : 'var(--text-3)',
+            border: 'none', padding: '0.6rem 1.4rem',
+            borderRadius: 'var(--r-pill)', fontWeight: '600',
+            cursor: canSubmit() ? 'pointer' : 'default',
+            display: 'flex', alignItems: 'center', gap: '0.4rem',
+            fontSize: '0.875rem', fontFamily: 'var(--font)',
+            transition: 'background 0.2s', letterSpacing: 'var(--tracking)',
+          }}>
+            {loading ? <Loader2 size={14} strokeWidth={2} className="animate-spin" /> : <Send size={14} strokeWidth={2} />}
+            {loading ? 'Posting…' : mode === 'poll' ? 'Launch Poll' : mode === 'capsule' ? 'Seal Capsule' : mode === 'confession' ? 'Confess' : 'Post'}
           </button>
         </div>
       </form>

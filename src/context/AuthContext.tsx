@@ -15,6 +15,9 @@ export interface Profile {
   alias_name?: string
   bio?: string
   role?: string
+  status?: string | null
+  status_emoji?: string | null
+  status_updated_at?: string | null
 }
 
 interface AuthContextType {

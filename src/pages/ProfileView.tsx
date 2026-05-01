@@ -1,11 +1,12 @@
 import React, { useRef, useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Camera, Share2, Settings, Edit3, Check, X, Globe } from 'lucide-react'
+import { Sparkles, Camera, Share2, Settings, Edit3, Check, X, Globe, Zap } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { compressImage } from '../lib/imageCompression'
 import { useToast } from '../components/shared/Toast'
 import DigitalCard from '../components/layout/DigitalCard'
+import StatusPicker from '../components/social/StatusPicker'
 
 interface ProfileViewProps {
   onNavigateToSettings?: () => void
@@ -27,6 +28,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
   const [editingBio, setEditingBio] = useState(false)
   const [bioDraft, setBioDraft] = useState('')
   const [savingBio, setSavingBio] = useState(false)
+  const [showStatusPicker, setShowStatusPicker] = useState(false)
 
   useEffect(() => {
     setBioDraft(profile?.bio ?? '')
@@ -455,6 +457,26 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
             </AnimatePresence>
           </div>
 
+          {/* Status/vibe display */}
+          {(profile?.status || profile?.status_emoji) && (
+            <button
+              onClick={() => setShowStatusPicker(true)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '0.4rem',
+                padding: '0.4rem 0.875rem', borderRadius: 'var(--r-pill)',
+                border: '1px solid var(--sep-2)', background: 'var(--bg-3)',
+                color: 'var(--text-1)', cursor: 'pointer', marginBottom: '1rem',
+                fontFamily: 'var(--font)', fontSize: '0.85rem', fontWeight: '500',
+                transition: 'background var(--t-fast)',
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-4)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-3)'}
+            >
+              {profile.status_emoji && <span style={{ fontSize: '1rem' }}>{profile.status_emoji}</span>}
+              {profile.status && <span>{profile.status}</span>}
+            </button>
+          )}
+
           {/* Action buttons */}
           <div style={{ display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'center', flexWrap: 'wrap' }}>
             {onNavigateToSettings && (
@@ -504,7 +526,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
             </button>
             
             <button
-              onClick={() => showToast('Feature coming soon')}
+              onClick={() => setShowStatusPicker(true)}
               style={{
                 minHeight: 44, padding: '0 1.25rem', flex: 1, maxWidth: 140,
                 background: 'var(--text-1)',
@@ -522,7 +544,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
               onMouseEnter={e => e.currentTarget.style.opacity = '0.85'}
               onMouseLeave={e => e.currentTarget.style.opacity = '1'}
             >
-              Connect
+              <Zap size={14} strokeWidth={2} /> Set Vibe
             </button>
           </div>
 
@@ -569,6 +591,16 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
       }}>
         <DigitalCard />
       </div>
+
+      <AnimatePresence>
+        {showStatusPicker && (
+          <StatusPicker
+            onClose={() => setShowStatusPicker(false)}
+            currentStatus={profile?.status}
+            currentEmoji={profile?.status_emoji}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   )
 }
