@@ -304,18 +304,22 @@ const CreateGroupModal: React.FC<{
   })
 
   const handleCreate = async () => {
-    if (selected.size < 2 || !groupName.trim()) return
+    if (selected.size < 1 || !groupName.trim()) return
     setCreating(true)
-    const { data: conv, error } = await supabase
+    // Generate UUID client-side so we can insert members before the conversation
+    // is visible via RLS (SELECT policy requires user_id in conversation_members)
+    const convId = crypto.randomUUID()
+    const { error } = await supabase
       .from('conversations')
-      .insert({ type: 'group', name: groupName.trim() })
-      .select('id')
-      .single()
-    if (error || !conv) { showToast('Failed to create group'); setCreating(false); return }
-    const members = [userId, ...Array.from(selected)].map(uid => ({ conversation_id: conv.id, user_id: uid }))
-    const { error: memErr } = await supabase.from('conversation_members').insert(members)
+      .insert({ id: convId, type: 'group', name: groupName.trim() })
+    if (error) { showToast('Failed to create group'); setCreating(false); return }
+    // Insert creator first — required before inserting others under new RLS policy
+    const { error: selfErr } = await supabase.from('conversation_members').insert({ conversation_id: convId, user_id: userId })
+    if (selfErr) { showToast('Group created but members failed to add'); setCreating(false); return }
+    const others = Array.from(selected).map(uid => ({ conversation_id: convId, user_id: uid }))
+    const { error: memErr } = await supabase.from('conversation_members').insert(others)
     if (memErr) { showToast('Group created but members failed to add'); setCreating(false); return }
-    onCreated(conv.id)
+    onCreated(convId)
   }
 
   return (

@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.company.crossoul1',
-  appName: 'CROSSOULS',
+  appId: 'com.crossoul.app',
+  appName: 'CROSSOUL',
   webDir: 'dist'
 };
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Send, Paperclip, ChevronLeft, AlertCircle, Smile, Mic, MicOff, X, Palette, Image as ImageIcon, Reply, Trash2, CheckSquare, Square } from 'lucide-react'
+import { Send, Paperclip, ChevronLeft, AlertCircle, Smile, Mic, X, Palette, Image as ImageIcon, Reply, Trash2, CheckSquare, Square } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { getCached, setCached } from '../../hooks/useCache'
 import { compressImage } from '../../lib/imageCompression'
@@ -268,6 +268,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const [showCustomize, setShowCustomize] = useState(false)
   const [emojiTab, setEmojiTab] = useState(0)
   const [contact, setContact] = useState<{ username: string; avatar_url?: string | null }>({ username: 'Chat' })
+  const [convMeta, setConvMeta] = useState<{ type: string; name: string | null } | null>(null)
   const [chatPrefs, setChatPrefs] = useState<ChatPrefs>(() => getChatPrefs(conversationId))
   const [reactions, setReactions] = useState<Record<string, Record<string, number>>>({})
   const [myReactions, setMyReactions] = useState<Record<string, Set<string>>>({})
@@ -314,20 +315,30 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         : `rgba(255,255,255,${(chatPrefs.tintOpacity / 100).toFixed(2)})`)
     : ''
 
-  // Fetch contact name from conversation
+  // Fetch conversation metadata + contact name
   useEffect(() => {
     if (!conversationId || !user) return
     supabase
-      .from('conversation_members')
-      .select('user_id, users ( username, avatar_url )')
-      .eq('conversation_id', conversationId)
-      .neq('user_id', user.id)
-      .limit(1)
-      .then(({ data }) => {
-        const member = (data?.[0] as any)
-        const other = member?.users
-        if (other?.username) setContact({ username: other.username, avatar_url: other.avatar_url })
-        if (member?.user_id) setContactUserId(member.user_id)
+      .from('conversations')
+      .select('type, name')
+      .eq('id', conversationId)
+      .single()
+      .then(({ data: conv }) => {
+        if (conv) setConvMeta({ type: conv.type, name: conv.name })
+        if (conv?.type !== 'group') {
+          supabase
+            .from('conversation_members')
+            .select('user_id, users ( username, avatar_url )')
+            .eq('conversation_id', conversationId)
+            .neq('user_id', user.id)
+            .limit(1)
+            .then(({ data }) => {
+              const member = (data?.[0] as any)
+              const other = member?.users
+              if (other?.username) setContact({ username: other.username, avatar_url: other.avatar_url })
+              if (member?.user_id) setContactUserId(member.user_id)
+            })
+        }
       })
   }, [conversationId, user])
 
@@ -988,26 +999,28 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
           style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: 0, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
         >
           <div style={{
-            width: 38, height: 38, borderRadius: '50%',
+            width: 38, height: 38, borderRadius: convMeta?.type === 'group' ? '12px' : '50%',
             background: 'var(--chat-out, #2563EB)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontWeight: '700', fontSize: '1rem', color: '#fff', flexShrink: 0,
             overflow: 'hidden',
           }}>
-            {contact.avatar_url
-              ? <img src={contact.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              : initials(contact.username)
+            {convMeta?.type === 'group'
+              ? initials(convMeta.name ?? 'G')
+              : contact.avatar_url
+                ? <img src={contact.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                : initials(contact.username)
             }
           </div>
 
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ margin: 0, fontWeight: '600', fontSize: '0.95rem', color: 'var(--text-1)', letterSpacing: 'var(--tracking)', lineHeight: 1.2 }}>
-              {contact.username}
+              {convMeta?.type === 'group' ? (convMeta.name ?? 'Group Chat') : contact.username}
             </p>
             <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--text-3)', lineHeight: 1.2, marginTop: 1 }}>
               {typingUsers.length > 0
                 ? <span style={{ color: 'var(--chat-out, #2563EB)' }}>{typingUsers[0]} is typing…</span>
-                : 'tap to view profile'
+                : convMeta?.type === 'group' ? 'group chat' : 'tap to view profile'
               }
             </p>
           </div>
@@ -1511,6 +1524,15 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
                 {/* Bubble + picker wrapper */}
                 <div style={{ position: 'relative', maxWidth: '75%', overflow: 'visible' }}>
+                {convMeta?.type === 'group' && !isMe && isFirst && (
+                  <div style={{
+                    fontSize: '0.63rem', fontWeight: '600', color: 'var(--text-3)',
+                    paddingLeft: 4, marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden',
+                    textOverflow: 'ellipsis', maxWidth: '100%',
+                  }}>
+                    {msg.sender.username}
+                  </div>
+                )}
                   {/* Reply swipe arrow */}
                   <div style={{
                     position: 'absolute', left: -26, top: '50%',

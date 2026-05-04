@@ -21,7 +21,8 @@
             </intent-filter>
 
             <!-- Deep links: crossouls://campus/id, crossouls://chat/id -->
-            <intent-filter android:autoVerify="true">
+            <!-- autoVerify applies to https:// App Links only — not needed for custom schemes -->
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -41,10 +42,12 @@
              The "messages" channel itself is created at runtime via PushNotifications.createChannel. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="messages" />
+            android:value="messages"
+        />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@mipmap/ic_launcher" />
+            android:resource="@mipmap/ic_launcher"
+        />
     </application>
 
     <!-- Permissions -->

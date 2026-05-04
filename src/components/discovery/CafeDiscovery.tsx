@@ -17,6 +17,7 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
   // checkin state: cafeId → { count, myCheckinId }
   const [checkins, setCheckins] = useState<Record<string, { count: number; myCheckinId: string | null }>>({})
   const [checkingInId, setCheckingInId] = useState<string | null>(null)
+  const [filter, setFilter] = useState<'all' | 'live' | 'rewards'>('all')
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
 
   useEffect(() => { fetchCafes() }, [campusId])
@@ -103,6 +104,12 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
     setConfirmDeleteId(null)
   }
 
+  const filteredCafes = cafes.filter(cafe => {
+    if (filter === 'live') return (checkins[cafe.id]?.count ?? 0) > 0
+    if (filter === 'rewards') return cafe.discount_percent > 0
+    return true
+  })
+
   return (
     <div style={{ padding: '0.5rem 0' }}>
       <header style={{ marginBottom: '2rem' }}>
@@ -113,8 +120,34 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
           Cafe Circles
         </h2>
         <p style={{ color: 'var(--text-2)', fontWeight: '400', fontSize: '0.9rem', maxWidth: 500 }}>
-          Partner spaces where digital resonance becomes physical connection.
+          Partner spaces where digital resonance becomes physical connection. Filter by live energy or active rewards before reserving.
         </p>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '1rem' }}>
+          {([
+            ['all', 'All places'],
+            ['live', 'People here'],
+            ['rewards', 'Rewards active'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setFilter(id)}
+              style={{
+                minHeight: 38,
+                padding: '0 0.85rem',
+                borderRadius: 'var(--r-pill)',
+                border: filter === id ? '1px solid var(--accent-bridge)' : '1px solid var(--sep-2)',
+                background: filter === id ? 'rgba(22,163,74,0.13)' : 'var(--bg-2)',
+                color: filter === id ? 'var(--accent-bridge)' : 'var(--text-2)',
+                cursor: 'pointer',
+                fontFamily: 'var(--font)',
+                fontSize: '0.8rem',
+                fontWeight: '700',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </header>
 
       {loading ? (
@@ -123,7 +156,7 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem' }}>
-          {cafes.map((cafe, i) => {
+          {filteredCafes.map((cafe, i) => {
             const ci = checkins[cafe.id] ?? { count: 0, myCheckinId: null }
             const isCheckedIn = !!ci.myCheckinId && ci.myCheckinId !== 'pending'
             const isLoading = checkingInId === cafe.id
@@ -134,11 +167,10 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.06, duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
-                onClick={() => onReserve(cafe)}
                 style={{
                   background: 'var(--bg-2)', borderRadius: 'var(--r-xl)',
                   border: isCheckedIn ? '1px solid rgba(34,197,94,0.35)' : '1px solid var(--sep-2)',
-                  overflow: 'hidden', cursor: 'pointer',
+                  overflow: 'hidden',
                   transition: 'border-color var(--t-fast)',
                 }}
                 onHoverStart={e => (e.target as HTMLDivElement).style?.setProperty('border-color', isCheckedIn ? 'rgba(34,197,94,0.5)' : 'var(--sep)')}
@@ -225,7 +257,7 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
                     </p>
                   )}
 
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--sep-2)', paddingTop: '0.875rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--sep-2)', paddingTop: '0.875rem', gap: '0.75rem' }}>
                     {cafe.location && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-3)', fontSize: '0.8rem' }}>
                         <MapPin size={13} strokeWidth={2} /> {cafe.location}
@@ -253,9 +285,23 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
                           ? <><LogOut size={12} strokeWidth={2} /> Check out</>
                           : <><LogIn size={12} strokeWidth={2} /> Check in</>}
                       </button>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-1)', fontSize: '0.85rem', fontWeight: '600' }}>
+                      <button
+                        onClick={() => onReserve(cafe)}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: '0.3rem',
+                          color: 'var(--accent-fg)', background: 'var(--accent)',
+                          border: 'none', borderRadius: 'var(--r-pill)',
+                          padding: '0.45rem 0.8rem',
+                          minHeight: 36,
+                          fontSize: '0.8rem',
+                          fontWeight: '700',
+                          cursor: 'pointer',
+                          fontFamily: 'var(--font)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
                         Reserve <ArrowRight size={14} strokeWidth={2} />
-                      </div>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -263,11 +309,11 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
             )
           })}
 
-          {cafes.length === 0 && (
+          {filteredCafes.length === 0 && (
             <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '4rem 2rem', background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)' }}>
               <Coffee size={32} strokeWidth={1} color="var(--text-4)" style={{ marginBottom: '0.875rem' }} />
-              <h4 style={{ color: 'var(--text-1)', fontSize: '1rem', fontWeight: '600', marginBottom: '0.4rem', letterSpacing: 'var(--tracking)' }}>No cafes yet</h4>
-              <p style={{ color: 'var(--text-3)', fontSize: '0.85rem' }}>Partner cafes are being bridged to this community.</p>
+              <h4 style={{ color: 'var(--text-1)', fontSize: '1rem', fontWeight: '600', marginBottom: '0.4rem', letterSpacing: 'var(--tracking)' }}>{cafes.length === 0 ? 'No cafes yet' : 'No places match this filter'}</h4>
+              <p style={{ color: 'var(--text-3)', fontSize: '0.85rem' }}>{cafes.length === 0 ? 'Partner cafes are being bridged to this community.' : 'Try all places, or check back when people start checking in.'}</p>
             </div>
           )}
         </div>

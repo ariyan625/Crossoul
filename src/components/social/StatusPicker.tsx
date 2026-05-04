@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { X, Check, Zap } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
@@ -68,7 +68,7 @@ const StatusPicker: React.FC<StatusPickerProps> = ({ onClose, currentStatus, cur
 
   return (
     <div
-      style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '0 0 env(safe-area-inset-bottom,0)', background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
+      style={{ position: 'fixed', inset: 0, zIndex: 400, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '0 0 calc(72px + env(safe-area-inset-bottom, 0px))', background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
       onClick={onClose}
     >
       <motion.div
@@ -86,10 +86,8 @@ const StatusPicker: React.FC<StatusPickerProps> = ({ onClose, currentStatus, cur
           boxShadow: 'var(--shadow-lg)',
         }}
       >
-        {/* Handle */}
         <div style={{ width: 36, height: 4, background: 'var(--sep)', borderRadius: 99, margin: '0 auto 1.25rem' }} />
 
-        {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Zap size={16} strokeWidth={2} color="var(--text-2)" />
@@ -100,7 +98,6 @@ const StatusPicker: React.FC<StatusPickerProps> = ({ onClose, currentStatus, cur
           </button>
         </div>
 
-        {/* Input row */}
         <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
           <div style={{
             width: 48, height: 48, borderRadius: 'var(--r-lg)',
@@ -108,7 +105,7 @@ const StatusPicker: React.FC<StatusPickerProps> = ({ onClose, currentStatus, cur
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontSize: '1.4rem', flexShrink: 0, cursor: 'default',
           }}>
-            {emoji || '😶'}
+            {emoji || '🙂'}
           </div>
           <input
             value={text}
@@ -125,7 +122,6 @@ const StatusPicker: React.FC<StatusPickerProps> = ({ onClose, currentStatus, cur
           />
         </div>
 
-        {/* Quick presets */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
           {STATUS_PRESETS.map(p => (
             <button
@@ -146,7 +142,6 @@ const StatusPicker: React.FC<StatusPickerProps> = ({ onClose, currentStatus, cur
           ))}
         </div>
 
-        {/* Emoji row */}
         <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
           {EMOJI_PRESETS.map(e => (
             <button
@@ -166,7 +161,6 @@ const StatusPicker: React.FC<StatusPickerProps> = ({ onClose, currentStatus, cur
           ))}
         </div>
 
-        {/* Actions */}
         <div style={{ display: 'flex', gap: '0.625rem' }}>
           {(currentStatus || currentEmoji) && (
             <button

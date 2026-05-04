@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { motion, AnimatePresence } from 'framer-motion'
 import { User, LogOut } from 'lucide-react'
 
-const AuthTest: React.FC = () => {
+const AuthForm: React.FC = () => {
   const { user, profile, loading } = useAuth()
   const [email, setEmail] = useState('')
   const [username, setUsername] = useState('')
@@ -81,7 +81,7 @@ const AuthTest: React.FC = () => {
           letterSpacing: 'var(--tracking-tighter)',
           color: 'var(--text-1)', marginBottom: '0.35rem'
         }}>
-          CROSSOULS
+          CROSSOUL
         </h1>
         <p style={{ fontSize: '0.85rem', color: 'var(--text-2)', fontWeight: '400' }}>
           {user ? 'Your Account' : isRegistering ? 'Create your account' : 'Sign in to continue'}
@@ -209,4 +209,4 @@ const InfoRow = ({ label, value }: { label: string; value: string }) => (
   </div>
 )
 
-export default AuthTest
+export default AuthForm

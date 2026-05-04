@@ -47,9 +47,17 @@
   /* ── Typography (SF Pro) ── */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --emoji-font: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Android Emoji", "EmojiSymbols", sans-serif;
-  --tracking:       -0.022em;
-  --tracking-tight: -0.038em;
-  --tracking-tighter: -0.05em;
+  --tracking:       0;
+  --tracking-tight: 0;
+  --tracking-tighter: 0;
+
+  /* Energetic accents layered over the restrained system base */
+  --accent-campus: #2563EB;
+  --accent-bridge: #16A34A;
+  --accent-poll: #7C3AED;
+  --accent-capsule: #F59E0B;
+  --accent-confession: #EF4444;
+  --accent-warm: #E11D48;
 
   /* ── Squircle Radius ── */
   --r-xs:   8px;
@@ -224,9 +232,55 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   -webkit-backdrop-filter: blur(12px);
   transition: all 0.2s ease;
 }
-.card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow);
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow);
+  }
+}
+
+.mission-step {
+  position: relative;
+}
+.mission-step::after {
+  content: '';
+  position: absolute;
+  left: 19px;
+  top: 44px;
+  bottom: -18px;
+  width: 1px;
+  background: var(--sep-2);
+}
+.mission-step:last-child::after {
+  display: none;
+}
+
+.hero-preview-phone {
+  width: min(360px, 88vw);
+  min-height: 560px;
+  border-radius: 36px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(8, 8, 10, 0.78);
+  box-shadow: 0 28px 90px rgba(0,0,0,0.45);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+}
+
+.cx-focus-card {
+  background: var(--bg-2);
+  border: 1px solid var(--sep-2);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 840px) {
+  .landing-hero-grid {
+    grid-template-columns: 1fr !important;
+    padding: 3rem 1rem 3.5rem !important;
+  }
+  .hero-preview-phone {
+    min-height: 500px;
+  }
 }
 
 /* ============================================================
@@ -387,23 +441,92 @@ button, a {
   line-height: 1;
 }
 
-/* ── Bottom tab bar (mobile navigation) ── */
+/* ── Bottom tab bar (mobile navigation) — Liquid Glass ── */
 .bottom-tab-bar {
   position: fixed;
   bottom: calc(1rem + env(safe-area-inset-bottom));
   left: 1rem; right: 1rem;
-  height: 56px;
-  background: var(--glass-nav);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--r-pill);
-  box-shadow: var(--shadow-lg);
+  height: 62px;
+
+  /* Liquid glass material — solid base so it's opaque even if blur is unsupported */
+  background:
+    linear-gradient(160deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.04) 50%, rgba(140,120,255,0.08) 100%),
+    rgba(12, 12, 22, 0.93);
+  backdrop-filter: blur(40px) saturate(180%) brightness(1.06);
+  -webkit-backdrop-filter: blur(40px) saturate(180%) brightness(1.06);
+
+  /* Glass rim */
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 28px;
+
+  /* Specular + depth shadows */
+  box-shadow:
+    inset 0 1.5px 0 rgba(255,255,255,0.22),
+    inset 0 -1px 0 rgba(0,0,0,0.35),
+    inset 1px 0 rgba(255,255,255,0.05),
+    inset -1px 0 rgba(255,255,255,0.05),
+    0 32px 80px rgba(0,0,0,0.70),
+    0 8px 28px rgba(0,0,0,0.48),
+    0 2px 8px rgba(0,0,0,0.32),
+    0 0 0 0.5px rgba(255,255,255,0.07);
+
   display: flex; align-items: center; justify-content: space-around;
   z-index: 200;
-  transition: transform 0.22s cubic-bezier(0.4,0,0.2,1);
+  transition: transform 0.28s cubic-bezier(0.4,0,0.2,1);
   padding: 0 0.5rem;
+  isolation: isolate;
 }
+
+/* Specular highlight stripe — simulates light hitting the glass rim */
+.bottom-tab-bar::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 14px; right: 14px; height: 1px;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    rgba(255,255,255,0.30) 25%,
+    rgba(255,255,255,0.45) 50%,
+    rgba(255,255,255,0.30) 75%,
+    transparent 100%
+  );
+  pointer-events: none;
+  border-radius: 1px;
+}
+
+/* Light mode overrides */
+@media (prefers-color-scheme: light) {
+  .bottom-tab-bar {
+    background:
+      linear-gradient(160deg, rgba(255,255,255,0.92) 0%, rgba(248,248,255,0.78) 50%, rgba(240,238,255,0.85) 100%),
+      rgba(255,255,255,0.55);
+    border-color: rgba(0,0,0,0.08);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,1),
+      inset 0 -1px 0 rgba(0,0,0,0.05),
+      0 20px 48px rgba(0,0,0,0.10),
+      0 4px 16px rgba(0,0,0,0.07),
+      0 1px 4px rgba(0,0,0,0.05);
+  }
+  .bottom-tab-bar::before {
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent);
+  }
+}
+:root[data-theme="light"] .bottom-tab-bar {
+  background:
+    linear-gradient(160deg, rgba(255,255,255,0.92) 0%, rgba(248,248,255,0.78) 50%, rgba(240,238,255,0.85) 100%),
+    rgba(255,255,255,0.55);
+  border-color: rgba(0,0,0,0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,1),
+    inset 0 -1px 0 rgba(0,0,0,0.05),
+    0 20px 48px rgba(0,0,0,0.10),
+    0 4px 16px rgba(0,0,0,0.07),
+    0 1px 4px rgba(0,0,0,0.05);
+}
+:root[data-theme="light"] .bottom-tab-bar::before {
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent);
+}
+
 /* Hide bottom nav when soft keyboard is open */
 body.keyboard-open .bottom-tab-bar {
   transform: translateY(100%);
@@ -418,6 +541,9 @@ body.chat-thread-open .bottom-tab-bar {
   pointer-events: none;
 }
 body.keyboard-open .mobile-content-pad {
+  padding-top:    0.875rem !important;
+  padding-right:  0.875rem !important;
+  padding-left:   0.875rem !important;
   padding-bottom: 0 !important;
 }
 /* Chat input pinned above safe area */
@@ -426,18 +552,45 @@ body.keyboard-open .mobile-content-pad {
   flex-shrink: 0;
 }
 .bottom-tab-btn {
+  position: relative;
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 3px; background: none; border: none; cursor: pointer;
-  color: var(--text-3); min-height: 56px; padding: 0 8px;
-  transition: color var(--t-fast);
+  color: rgba(255,255,255,0.38);
+  min-height: 62px; padding: 0 8px;
+  transition: color 0.2s ease, transform 0.15s ease;
   -webkit-tap-highlight-color: transparent;
 }
-.bottom-tab-btn.active { color: var(--text-1); }
+.bottom-tab-btn:active {
+  transform: scale(0.90);
+}
+.bottom-tab-btn.active {
+  color: rgba(255,255,255,0.96);
+}
+/* Active dot indicator */
+.bottom-tab-btn.active::after {
+  content: '';
+  position: absolute;
+  bottom: 9px;
+  left: 50%; transform: translateX(-50%);
+  width: 4px; height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px 1px var(--accent), 0 0 18px rgba(139,92,246,0.55);
+}
+
+/* Light mode button colors */
+@media (prefers-color-scheme: light) {
+  .bottom-tab-btn { color: rgba(60,60,67,0.42); }
+  .bottom-tab-btn.active { color: rgba(0,0,0,0.90); }
+}
+:root[data-theme="light"] .bottom-tab-btn { color: rgba(60,60,67,0.42); }
+:root[data-theme="light"] .bottom-tab-btn.active { color: rgba(0,0,0,0.90); }
+
 .bottom-tab-label { font-size: 10px; font-weight: 600; letter-spacing: 0.02em; line-height: 1; }
 
 /* ── Toast notification ── */
 .toast-container {
-  position: fixed; bottom: calc(72px + env(safe-area-inset-bottom));
+  position: fixed; bottom: calc(80px + env(safe-area-inset-bottom));
   left: 50%; transform: translateX(-50%);
   z-index: 9999; pointer-events: none;
   display: flex; flex-direction: column; gap: 8px; align-items: center;
@@ -476,7 +629,11 @@ body.keyboard-open .mobile-content-pad {
 /* ── Mobile content padding (account for bottom tab bar) ── */
 @media (max-width: 768px) {
   .mobile-content-pad {
-    padding-bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+    padding-top:    0.875rem !important;
+    padding-right:  0.875rem !important;
+    padding-left:   0.875rem !important;
+    padding-bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+    overflow-x: hidden;
   }
 }
 
@@ -584,5 +741,8 @@ body.keyboard-open .mobile-content-pad {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  button:active:not(:disabled) {
+    transform: none;
   }
 }

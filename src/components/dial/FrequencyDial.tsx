@@ -1,8 +1,10 @@
 import React, { useRef, useEffect, useState } from 'react'
-import { motion } from 'framer-motion'
-import { Lock } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Lock, Info, X } from 'lucide-react'
 import { useDial } from '../../context/DialContext'
 import { DIAL_MODES, FREQUENCY_ORDER } from './dialModes'
+
+const INFO_SEEN_KEY = 'cx:dial-info-seen'
 
 // Long-press duration to toggle "frequency lock"
 const LOCK_HOLD_MS = 1400
@@ -11,6 +13,7 @@ export const FrequencyDial: React.FC = () => {
   const { frequency, mode, setFrequency, locked, toggleLock } = useDial()
   const activeIndex = FREQUENCY_ORDER.indexOf(frequency)
   const [hovered, setHovered] = useState<number | null>(null)
+  const [showInfo, setShowInfo] = useState(() => !localStorage.getItem(INFO_SEEN_KEY))
   const holdRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => () => { if (holdRef.current) clearTimeout(holdRef.current) }, [])
@@ -28,13 +31,13 @@ export const FrequencyDial: React.FC = () => {
 
   return (
     <div className="freq-dial-wrap" style={{
-      padding: '0.875rem 0.875rem 0.7rem',
+      padding: '0.5rem 0.625rem 0.4rem',
       background: 'var(--glass-nav)',
       backdropFilter: 'saturate(180%) blur(20px)',
       WebkitBackdropFilter: 'saturate(180%) blur(20px)',
       borderRadius: 'var(--r-xl)',
       border: '1px solid var(--glass-border)',
-      marginBottom: '0.875rem',
+      marginBottom: '0.625rem',
       contain: 'layout paint',
     }}>
       <div
@@ -103,21 +106,54 @@ export const FrequencyDial: React.FC = () => {
       </div>
 
       <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        gap: '0.4rem', marginTop: '0.5rem',
-        fontSize: '0.7rem',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        gap: '0.4rem', marginTop: '0.3rem',
+        fontSize: '0.68rem',
         color: 'var(--text-3)',
         letterSpacing: '0.015em',
         fontWeight: 500,
         minHeight: 14,
       }}>
-        {locked && <Lock size={10} strokeWidth={2.5} style={{ color: mode.accent }} />}
-        <span style={{
-          transition: 'opacity 180ms var(--ease-out)',
-        }}>
-          {locked ? `Locked to ${mode.label} · hold to unlock` : mode.description}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, justifyContent: 'center' }}>
+          {locked && <Lock size={10} strokeWidth={2.5} style={{ color: mode.accent }} />}
+          <span style={{ transition: 'opacity 180ms var(--ease-out)' }}>
+            {locked ? `Locked to ${mode.label} · hold to unlock` : mode.description}
+          </span>
+        </div>
+        <button
+          onClick={() => { setShowInfo(v => !v); localStorage.setItem(INFO_SEEN_KEY, '1') }}
+          aria-label="Explain frequency modes"
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-4)', padding: '0 0.15rem', display: 'flex', lineHeight: 1, flexShrink: 0 }}
+        >
+          {showInfo ? <X size={11} strokeWidth={2} /> : <Info size={11} strokeWidth={2} />}
+        </button>
       </div>
+
+      <AnimatePresence>
+        {showInfo && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            style={{ overflow: 'hidden' }}
+          >
+            <div style={{ paddingTop: '0.625rem', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+              {FREQUENCY_ORDER.map(id => {
+                const m = DIAL_MODES[id]
+                return (
+                  <div key={id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.3rem 0.25rem' }}>
+                    <span style={{ width: 52, fontSize: '0.7rem', fontWeight: 700, color: m.accent, letterSpacing: '0.02em', flexShrink: 0 }}>{m.label}</span>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-3)', lineHeight: 1.4 }}>{m.description}</span>
+                  </div>
+                )
+              })}
+              <p style={{ fontSize: '0.64rem', color: 'var(--text-4)', marginTop: '0.25rem', paddingLeft: '0.25rem' }}>
+                Hold the dial to lock your frequency.
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './components/shared/Toast'
 import { ThemeProvider } from './context/ThemeContext'
 import { DialProvider } from './context/DialContext'
+import { ErrorBoundary } from './components/shared/ErrorBoundary'
 
 // --vh: real viewport height for mobile (avoids 100vh browser chrome issues)
 function setVh() {
@@ -33,15 +34,17 @@ const container = document.getElementById('root');
 if (container) {
   createRoot(container).render(
     <StrictMode>
-      <ThemeProvider>
-        <AuthProvider>
-          <DialProvider>
-            <ToastProvider>
-              <App />
-            </ToastProvider>
-          </DialProvider>
-        </AuthProvider>
-      </ThemeProvider>
+      <ErrorBoundary>
+        <ThemeProvider>
+          <AuthProvider>
+            <DialProvider>
+              <ToastProvider>
+                <App />
+              </ToastProvider>
+            </DialProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </ErrorBoundary>
     </StrictMode>
   );
 }

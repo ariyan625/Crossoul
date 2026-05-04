@@ -3,12 +3,14 @@ import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Search, Plus, Globe, GraduationCap, AlertCircle, X } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../shared/Toast'
 
 interface Campus { id: string; name: string; domain: string }
 interface CommunityDiscoveryProps { onSelect: (id: string, isNew?: boolean) => void; onSkipToGlobal: () => void }
 
 const CommunityDiscovery: React.FC<CommunityDiscoveryProps> = ({ onSelect, onSkipToGlobal }) => {
   const { user } = useAuth()
+  const { showToast } = useToast()
   const [search, setSearch] = useState('')
   const [campuses, setCampuses] = useState<Campus[]>([])
   const [loading, setLoading] = useState(false)
@@ -58,9 +60,9 @@ const CommunityDiscovery: React.FC<CommunityDiscoveryProps> = ({ onSelect, onSki
       .select().single()
     if (!error && campus) {
       const { error: memberError } = await supabase.from('campus_memberships').insert({ user_id: user?.id, campus_id: campus.id, role: 'pioneer' })
-      if (!memberError) { onSelect(campus.id, true) } else { alert('Community created but failed to join. Try selecting it from the list.') }
+      if (!memberError) { onSelect(campus.id, true) } else { showToast('Community created, but joining failed. Try selecting it from the list.') }
     } else {
-      alert(`Failed to create community: ${error?.message}`)
+      showToast(`Failed to create community: ${error?.message}`)
     }
     setLoading(false)
     setIsCreating(false)

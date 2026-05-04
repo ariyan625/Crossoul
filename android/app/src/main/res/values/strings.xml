@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">CROSSOULS</string>
-    <string name="title_activity_main">CROSSOULS</string>
-    <string name="package_name">com.company.crossoul1</string>
-    <string name="custom_url_scheme">com.company.crossoul1</string>
+    <string name="app_name">CROSSOUL</string>
+    <string name="title_activity_main">CROSSOUL</string>
+    <string name="package_name">com.crossoul.app</string>
+    <string name="custom_url_scheme">com.crossoul.app</string>
 </resources>

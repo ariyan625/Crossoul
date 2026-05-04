@@ -1,19 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Globe, Bell, User, Settings, LogOut, Menu, Sparkles, Coffee, Briefcase, MessageSquare, X, WifiOff, Compass } from 'lucide-react';
+import { Globe, Bell, User, Settings, LogOut, Menu, Sparkles, Coffee, Briefcase, MessageSquare, X, WifiOff, Compass, Search, Lock } from 'lucide-react';
+
+function avatarGradient(u: string) {
+  let h = 0
+  for (let i = 0; i < u.length; i++) { h = ((h << 5) - h) + u.charCodeAt(i); h |= 0 }
+  const g = ['linear-gradient(135deg,#667eea,#764ba2)','linear-gradient(135deg,#f093fb,#f5576c)','linear-gradient(135deg,#4facfe,#00f2fe)','linear-gradient(135deg,#43e97b,#38f9d7)','linear-gradient(135deg,#fa709a,#fee140)','linear-gradient(135deg,#a18cd1,#fbc2eb)']
+  return g[Math.abs(h) % g.length]
+}
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../shared/Toast';
 import { supabase } from '../../lib/supabase';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
 import { useNotifications } from '../../hooks/useNotifications';
 import { useTripleTap } from '../../hooks/useEasterEggs';
-import NotificationPanel from '../shared/NotificationPanel';
 
 interface KindredLayoutProps {
   children: React.ReactNode;
   activeView: string;
   onViewChange: (view: string, communityId?: string, isNew?: boolean, data?: any) => void;
   activeCommunityId?: string | null;
+  onSearchOpen?: () => void;
+  onMenuOpen?: () => void;
 }
 
 interface UserCommunity {
@@ -25,7 +33,9 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   children,
   activeView,
   onViewChange,
-  activeCommunityId
+  activeCommunityId,
+  onSearchOpen,
+  onMenuOpen,
 }) => {
   const { user, profile } = useAuth();
   const isOnline = useNetworkStatus();
@@ -33,22 +43,13 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   const tripleTap = useTripleTap();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-  const [isNotifPanelOpen, setIsNotifPanelOpen] = useState(false);
   const [userCommunities, setUserCommunities] = useState<UserCommunity[]>([]);
+  const [memberCount, setMemberCount] = useState<number | null>(null);
 
-  const { notifications, unreadCount, markAllRead, markRead } = useNotifications(
+  const { unreadCount } = useNotifications(
     user?.id,
     (notif) => showToast(`${notif.title}: ${notif.body}`),
   );
-
-  const handleNotificationClick = (notif: (typeof notifications)[0]) => {
-    markRead(notif.id);
-    if (notif.type === 'message' && notif.data?.conversationId) {
-      onViewChange('chats', undefined, false, { conversationId: notif.data.conversationId });
-    } else if (notif.type === 'connection_request') {
-      onViewChange('chats');
-    }
-  };
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -59,6 +60,12 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   useEffect(() => {
     if (user) fetchUserCommunities();
   }, [user]);
+
+  useEffect(() => {
+    supabase.from('users').select('*', { count: 'exact', head: true }).then(({ count }) => {
+      if (count !== null) setMemberCount(count)
+    })
+  }, []);
 
   const fetchUserCommunities = async () => {
     const { data, error } = await supabase
@@ -80,10 +87,11 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
     profile: 'Profile',
     communal: 'Circle',
     circle: 'Circle',
+    circles: 'My Circles',
   };
 
   const chatHeight = isMobile
-    ? 'calc(100vh - 52px - 56px - env(safe-area-inset-bottom))'
+    ? 'calc(100vh - 52px - 62px - env(safe-area-inset-bottom))'
     : 'calc(100vh - 52px)';
 
   return (
@@ -130,14 +138,14 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                       color: 'var(--text-1)', padding: 0
                     }}
                   >
-                    CROSSOULS
+                    CROSSOUL
                   </button>
                 </div>
 
                 {/* Primary Nav */}
                 <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <SidebarItem icon={<Globe size={18} strokeWidth={2} />} label="Global Feed" active={activeView === 'global'} onClick={() => onViewChange('global')} />
-                  <SidebarItem icon={<Coffee size={18} strokeWidth={2} />} label="Physical Bridge" active={activeView === 'cafes'} onClick={() => onViewChange('cafes')} />
+                  <SidebarItem icon={<Coffee size={18} strokeWidth={2} />} label="Bridge Places" active={activeView === 'cafes'} onClick={() => onViewChange('cafes')} />
                   <SidebarItem icon={<MessageSquare size={18} strokeWidth={2} />} label="Messages" active={activeView === 'chats'} onClick={() => onViewChange('chats')} badge={unreadCount} />
                   {profile?.role === 'partner' && (
                     <SidebarItem icon={<Briefcase size={18} strokeWidth={2} />} label="Business Suite" active={activeView === 'business'} onClick={() => onViewChange('business')} />
@@ -211,7 +219,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
           padding: '0 1.25rem',
           position: 'sticky', top: 0, zIndex: 90,
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
             {/* Sidebar toggle — desktop only */}
             {!isMobile && (
               <button
@@ -227,20 +235,54 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                 {isSidebarOpen ? <X size={18} strokeWidth={2} /> : <Menu size={18} strokeWidth={2} />}
               </button>
             )}
+            {/* Hamburger — mobile feed menu */}
+            {isMobile && onMenuOpen && (
+              <button
+                onClick={onMenuOpen}
+                aria-label="Feed menu"
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  color: 'var(--text-2)', padding: '0.4rem',
+                  borderRadius: 'var(--r-sm)', display: 'flex', alignItems: 'center',
+                  transition: 'color var(--t-fast)',
+                }}
+                onMouseEnter={e => e.currentTarget.style.color = 'var(--text-1)'}
+                onMouseLeave={e => e.currentTarget.style.color = 'var(--text-2)'}
+              >
+                <Menu size={20} strokeWidth={2} />
+              </button>
+            )}
             <span style={{
               fontSize: isMobile ? '1rem' : '0.82rem',
               fontWeight: '700',
               color: isMobile ? 'var(--text-1)' : 'var(--text-2)',
               letterSpacing: isMobile ? 'var(--tracking-tighter)' : 'var(--tracking)',
             }}>
-              {isMobile ? 'CROSSOULS' : (viewLabel[activeView] ?? 'CROSSOULS')}
+              {isMobile ? 'CROSSOUL' : (viewLabel[activeView] ?? 'CROSSOUL')}
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            {/* Discover circles shortcut */}
+            {/* Search — shown when a handler is provided (global feed) */}
+            {onSearchOpen && (
+              <button
+                aria-label="Search people"
+                onClick={onSearchOpen}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  color: 'var(--text-2)', padding: '0.4rem',
+                  borderRadius: 'var(--r-sm)', display: 'flex', alignItems: 'center',
+                  transition: 'color var(--t-fast)',
+                }}
+                onMouseEnter={e => e.currentTarget.style.color = 'var(--text-1)'}
+                onMouseLeave={e => e.currentTarget.style.color = 'var(--text-2)'}
+              >
+                <Search size={18} strokeWidth={2} />
+              </button>
+            )}
+            {/* Campus discovery shortcut */}
             <button
-              aria-label="Discover circles"
+              aria-label="Find campus circles"
               onClick={() => onViewChange('discovery')}
               style={{
                 background: 'none', border: 'none', cursor: 'pointer',
@@ -252,23 +294,23 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
               onMouseEnter={e => e.currentTarget.style.color = 'var(--text-1)'}
               onMouseLeave={e => { if (activeView !== 'discovery') e.currentTarget.style.color = 'var(--text-2)' }}
             >
-              <Compass size={18} strokeWidth={2} />
+              <Compass size={18} strokeWidth={activeView === 'discovery' ? 2.5 : 2} />
             </button>
-            {/* Notification bell */}
+            {/* Notification bell — navigates to full-page activity feed */}
             <div style={{ position: 'relative' }}>
               <button
                 aria-label="Notifications"
-                onClick={() => setIsNotifPanelOpen(v => !v)}
+                onClick={() => onViewChange('notifications')}
                 style={{
                   background: 'none', border: 'none', cursor: 'pointer',
-                  color: isNotifPanelOpen ? 'var(--text-1)' : 'var(--text-2)',
+                  color: activeView === 'notifications' ? 'var(--text-1)' : 'var(--text-2)',
                   padding: '0.4rem', borderRadius: 'var(--r-sm)',
                   display: 'flex', alignItems: 'center',
                   transition: 'color var(--t-fast)',
                   position: 'relative',
                 }}
                 onMouseEnter={e => e.currentTarget.style.color = 'var(--text-1)'}
-                onMouseLeave={e => { if (!isNotifPanelOpen) e.currentTarget.style.color = 'var(--text-2)' }}
+                onMouseLeave={e => { if (activeView !== 'notifications') e.currentTarget.style.color = 'var(--text-2)' }}
               >
                 <Bell size={18} strokeWidth={2} />
                 {unreadCount > 0 && (
@@ -284,29 +326,24 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                   </span>
                 )}
               </button>
-              <AnimatePresence>
-                {isNotifPanelOpen && (
-                  <NotificationPanel
-                    notifications={notifications}
-                    onMarkAllRead={markAllRead}
-                    onClickNotification={handleNotificationClick}
-                    onClose={() => setIsNotifPanelOpen(false)}
-                  />
-                )}
-              </AnimatePresence>
             </div>
             <div style={{ width: 1, height: 18, background: 'var(--sep-2)' }} />
             {user ? (
               <button
                 style={{
                   width: 32, height: 32, borderRadius: 'var(--r-pill)',
-                  background: 'var(--bg-3)', border: '1px solid var(--sep-2)',
+                  background: profile?.username ? avatarGradient(profile.username) : 'var(--bg-3)',
+                  border: '1px solid var(--sep-2)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  cursor: 'pointer', color: 'var(--text-2)',
+                  cursor: 'pointer',
+                  color: profile?.username ? '#fff' : 'var(--text-2)',
+                  fontWeight: '700', fontSize: '0.68rem', fontFamily: 'var(--font)',
                 }}
                 onClick={() => onViewChange('profile')}
               >
-                <User size={16} strokeWidth={2} />
+                {profile?.username
+                  ? profile.username.slice(0, 2).toUpperCase()
+                  : <User size={16} strokeWidth={2} />}
               </button>
             ) : null}
           </div>
@@ -317,18 +354,19 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
           className={isMobile ? 'mobile-content-pad' : undefined}
           style={{
             display: 'grid',
-            gridTemplateColumns: (isMobile || activeView === 'discovery' || activeView === 'chats' || activeView === 'settings' || activeView === 'business') ? '1fr' : '1fr 280px',
+            gridTemplateColumns: (isMobile || activeView === 'discovery' || activeView === 'chats' || activeView === 'settings' || activeView === 'business' || activeView === 'circles') ? '1fr' : '1fr 280px',
             gap: '1.25rem',
             height: activeView === 'chats' ? chatHeight : 'auto',
             maxWidth: activeView === 'chats' ? '100%' : 1100,
             margin: '0 auto',
             width: '100%',
-            padding: activeView === 'chats' ? '0' : isMobile ? '1rem' : '1.25rem',
+            padding: activeView === 'chats' ? '0' : isMobile ? undefined : '1.25rem',
+            overflowX: 'hidden',
           }}
         >
-          <div>{children}</div>
+          <div style={{ minWidth: 0, maxWidth: '100%' }}>{children}</div>
 
-          {!isMobile && activeView !== 'discovery' && activeView !== 'chats' && activeView !== 'settings' && activeView !== 'business' && (
+          {!isMobile && activeView !== 'discovery' && activeView !== 'chats' && activeView !== 'settings' && activeView !== 'business' && activeView !== 'circles' && (
             <aside style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div style={{
                 padding: '1.25rem',
@@ -337,15 +375,16 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
               }}>
                 <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '0.88rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-1)' }}>
                   <Sparkles size={15} strokeWidth={2} color="var(--text-3)" />
-                  About
+                  Today's Loop
                 </h4>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-2)', lineHeight: '1.6' }}>
-                  A decentralized space for mindful students to foster digital resonance and physical connection.
+                  Join a circle, pulse a thought, connect with someone, then bridge the conversation into a real place.
                 </p>
-                <div style={{ marginTop: '1rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                  <StatRow label="Members" value="1.2k" />
-                  <StatRow label="Online" value="42" highlight />
-                </div>
+                {memberCount !== null && (
+                  <div style={{ marginTop: '1rem' }}>
+                    <StatRow label="Members" value={memberCount > 999 ? `${(memberCount / 1000).toFixed(1)}k` : String(memberCount)} />
+                  </div>
+                )}
               </div>
             </aside>
           )}
@@ -364,9 +403,17 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
             <span className="bottom-tab-label">Feed</span>
           </button>
           <button
+            className={`bottom-tab-btn${activeView === 'circles' ? ' active' : ''}`}
+            onClick={() => onViewChange('circles')}
+            aria-label="My Circles"
+          >
+            <Lock size={22} strokeWidth={activeView === 'circles' ? 2.5 : 1.75} />
+            <span className="bottom-tab-label">Circles</span>
+          </button>
+          <button
             className={`bottom-tab-btn${activeView === 'cafes' ? ' active' : ''}`}
             onClick={() => onViewChange('cafes')}
-            aria-label="Physical Bridge"
+            aria-label="Bridge places"
           >
             <Coffee size={22} strokeWidth={activeView === 'cafes' ? 2.5 : 1.75} />
             <span className="bottom-tab-label">Places</span>

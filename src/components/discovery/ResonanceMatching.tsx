@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Zap, User, MessageSquare, UserPlus, MoreHorizontal, RefreshCw } from 'lucide-react'
+import { Zap, MessageSquare, UserPlus, MoreHorizontal, RefreshCw } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../shared/Toast'
 

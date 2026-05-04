@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
-import { DIAL_MODES, FREQUENCY_ORDER, type FrequencyId, type DialMode } from '../components/dial/dialModes'
+import { DIAL_MODES, type FrequencyId, type DialMode } from '../components/dial/dialModes'
 
 interface DialContextValue {
   frequency: FrequencyId
@@ -23,7 +23,9 @@ const LOCK_KEY = 'cx:dial-lock'
 export const DialProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [frequency, setFrequencyState] = useState<FrequencyId>(() => {
     const saved = localStorage.getItem(STORAGE_KEY) as FrequencyId | null
-    return saved && FREQUENCY_ORDER.includes(saved) ? saved : 'pulse'
+    // Only restore if it's one of the visible frequencies (whisper/pulse/storm)
+    const visible: FrequencyId[] = ['whisper', 'pulse', 'storm']
+    return saved && visible.includes(saved) ? saved : 'pulse'
   })
   const [locked, setLocked] = useState<boolean>(() => !!localStorage.getItem(LOCK_KEY))
 

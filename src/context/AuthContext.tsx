@@ -3,6 +3,8 @@ import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { registerPushNotifications, unregisterPushToken } from '../lib/pushNotifications'
 
+const PUSH_TOKEN_KEY = 'cx:push-token'
+
 export interface Profile {
   id: string
   username: string
@@ -26,6 +28,7 @@ interface AuthContextType {
   profile: Profile | null
   loading: boolean
   refreshProfile: () => Promise<void>
+  requestPushNow: () => void
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -34,6 +37,7 @@ const AuthContext = createContext<AuthContextType>({
   profile: null,
   loading: true,
   refreshProfile: async () => {},
+  requestPushNow: () => {},
 })
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -48,6 +52,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(session?.user ?? null)
       if (session?.user) {
         fetchProfile(session.user.id)
+        // Session restore = returning user. Register silently (no permission prompt if already granted).
         registerPushNotifications(session.user.id).catch(() => {})
       } else {
         setLoading(false)
@@ -60,7 +65,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (session?.user) {
         fetchProfile(session.user.id)
         if (event === 'SIGNED_IN') {
-          registerPushNotifications(session.user.id).catch(() => {})
+          // Only register push on fresh login if token already exists (= user already granted).
+          // New users: defer until they get their first like/message (contextual moment).
+          const hasToken = !!localStorage.getItem(PUSH_TOKEN_KEY)
+          if (hasToken) registerPushNotifications(session.user.id).catch(() => {})
         }
       } else {
         setProfile(null)
@@ -93,8 +101,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (user?.id) await fetchProfile(user.id)
   }, [user?.id])
 
+  const requestPushNow = useCallback(() => {
+    if (user?.id) registerPushNotifications(user.id).catch(() => {})
+  }, [user?.id])
+
   return (
-    <AuthContext.Provider value={{ session, user, profile, loading, refreshProfile }}>
+    <AuthContext.Provider value={{ session, user, profile, loading, refreshProfile, requestPushNow }}>
       {children}
     </AuthContext.Provider>
   )

@@ -1,14 +1,110 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 
+export type NotifType =
+  | 'message'
+  | 'connection_request'
+  | 'connection_accepted'
+  | 'post_like'
+  | 'comment_reply'
+  | 'comment_on_post'
+  | 'circle_join_request'
+  | 'circle_join_accepted'
+  | 'circle_join_rejected'
+
 export interface AppNotification {
   id: string
-  type: 'message' | 'connection_request'
+  type: NotifType
   title: string
   body: string
   data?: Record<string, string>
   timestamp: number
   read: boolean
+  // raw refs for click navigation
+  post_id?: string | null
+  comment_id?: string | null
+  circle_id?: string | null
+  conversation_id?: string | null
+  actor_id?: string | null
+}
+
+interface NotificationRow {
+  id: string
+  recipient_id: string
+  actor_id: string | null
+  type: NotifType
+  post_id: string | null
+  comment_id: string | null
+  circle_id: string | null
+  conversation_id: string | null
+  message_id: string | null
+  data: Record<string, any> | null
+  read: boolean
+  created_at: string
+}
+
+const PAGE_SIZE = 30
+
+// Build display copy from a notification row + actor username + optional context
+function buildCopy(
+  row: NotificationRow,
+  actorName: string | null,
+  ctx: { circleName?: string; messagePreview?: string },
+): { title: string; body: string } {
+  const who = actorName ?? 'Someone'
+  switch (row.type) {
+    case 'connection_request':   return { title: who, body: 'wants to connect with you' }
+    case 'connection_accepted':  return { title: who, body: 'accepted your connection request' }
+    case 'post_like':            return { title: who, body: 'liked your post' }
+    case 'comment_reply':        return { title: who, body: 'replied to your comment' }
+    case 'comment_on_post':      return { title: who, body: 'commented on your post' }
+    case 'circle_join_request':  return { title: who, body: `requested to join ${ctx.circleName ?? 'your circle'}` }
+    case 'circle_join_accepted': return { title: 'Welcome in!', body: `You were accepted into ${ctx.circleName ?? 'a circle'}` }
+    case 'circle_join_rejected': return { title: 'Request declined', body: `Your request to join ${ctx.circleName ?? 'a circle'} was declined` }
+    case 'message':              return { title: who, body: ctx.messagePreview ?? 'Sent you a message' }
+    default:                     return { title: 'Notification', body: '' }
+  }
+}
+
+async function hydrate(rows: NotificationRow[]): Promise<AppNotification[]> {
+  if (rows.length === 0) return []
+
+  const actorIds = Array.from(new Set(rows.map(r => r.actor_id).filter(Boolean) as string[]))
+  const circleIds = Array.from(new Set(rows.map(r => r.circle_id).filter(Boolean) as string[]))
+
+  const [actors, circles] = await Promise.all([
+    actorIds.length
+      ? supabase.from('users').select('id, username').in('id', actorIds)
+      : Promise.resolve({ data: [] as any[] }),
+    circleIds.length
+      ? supabase.from('close_circles').select('id, name').in('id', circleIds)
+      : Promise.resolve({ data: [] as any[] }),
+  ])
+
+  const actorMap = new Map((actors.data ?? []).map((u: any) => [u.id, u.username]))
+  const circleMap = new Map((circles.data ?? []).map((c: any) => [c.id, c.name]))
+
+  return rows.map(row => {
+    const actorName = row.actor_id ? actorMap.get(row.actor_id) ?? null : null
+    const circleName = row.circle_id ? circleMap.get(row.circle_id) ?? undefined : undefined
+    const { title, body } = buildCopy(row, actorName, {
+      circleName,
+      messagePreview: (row.data as any)?.preview,
+    })
+    return {
+      id: row.id,
+      type: row.type,
+      title, body,
+      data: (row.data ?? {}) as Record<string, string>,
+      timestamp: new Date(row.created_at).getTime(),
+      read: row.read,
+      post_id: row.post_id,
+      comment_id: row.comment_id,
+      circle_id: row.circle_id,
+      conversation_id: row.conversation_id,
+      actor_id: row.actor_id,
+    }
+  })
 }
 
 export function useNotifications(
@@ -17,83 +113,62 @@ export function useNotifications(
 ) {
   const [notifications, setNotifications] = useState<AppNotification[]>([])
 
-  const addNotification = useCallback((notif: AppNotification) => {
-    setNotifications(prev => {
-      if (prev.some(n => n.id === notif.id)) return prev
-      return [notif, ...prev].slice(0, 30)
-    })
-    onNew?.(notif)
-  }, [onNew])
+  // Initial fetch
+  useEffect(() => {
+    if (!userId) {
+      setNotifications([])
+      return
+    }
+    let cancelled = false
+    ;(async () => {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('recipient_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(PAGE_SIZE)
+      if (cancelled || error || !data) return
+      const hydrated = await hydrate(data as NotificationRow[])
+      if (!cancelled) setNotifications(hydrated)
+    })()
+    return () => { cancelled = true }
+  }, [userId])
 
+  // Realtime subscription on persistent notifications table
   useEffect(() => {
     if (!userId) return
-
-    const msgChannel = supabase
-      .channel(`notif-messages-${userId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload: any) => {
-        const msg = payload.new
-        // Never notify the sender about their own message
-        if (msg.sender_id === userId) return
-
-        const { data: membership } = await supabase
-          .from('conversation_members')
-          .select('conversation_id')
-          .eq('conversation_id', msg.conversation_id)
-          .eq('user_id', userId)
-          .maybeSingle()
-
-        if (!membership) return
-
-        const { data: sender } = await supabase
-          .from('users').select('username').eq('id', msg.sender_id).maybeSingle()
-
-        addNotification({
-          id: `msg-${msg.id}`,
-          type: 'message',
-          title: sender?.username ?? 'New message',
-          body: msg.content
-            ? (msg.content.length > 80 ? msg.content.slice(0, 80) + '…' : msg.content)
-            : 'Sent an attachment',
-          data: { conversationId: msg.conversation_id },
-          timestamp: Date.now(),
-          read: false,
-        })
-      })
-      .subscribe()
-
-    const connChannel = supabase
-      .channel(`notif-connections-${userId}`)
+    const channel = supabase
+      .channel(`notif-feed-${userId}`)
       .on('postgres_changes', {
-        event: 'INSERT', schema: 'public', table: 'connections',
-        filter: `receiver_id=eq.${userId}`,
+        event: 'INSERT', schema: 'public', table: 'notifications',
+        filter: `recipient_id=eq.${userId}`,
       }, async (payload: any) => {
-        const conn = payload.new
-        if (conn.status !== 'pending') return
-
-        const { data: requester } = await supabase
-          .from('users').select('username').eq('id', conn.requester_id).maybeSingle()
-
-        addNotification({
-          id: `conn-${conn.id}`,
-          type: 'connection_request',
-          title: requester?.username ?? 'Someone',
-          body: 'wants to connect with you',
-          data: { requestId: conn.id },
-          timestamp: Date.now(),
-          read: false,
+        const row = payload.new as NotificationRow
+        const [hydrated] = await hydrate([row])
+        if (!hydrated) return
+        setNotifications(prev => {
+          if (prev.some(n => n.id === hydrated.id)) return prev
+          return [hydrated, ...prev].slice(0, PAGE_SIZE)
         })
+        onNew?.(hydrated)
       })
       .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [userId, onNew])
 
-    return () => {
-      supabase.removeChannel(msgChannel)
-      supabase.removeChannel(connChannel)
-    }
-  }, [userId, addNotification])
+  const markAllRead = useCallback(async () => {
+    if (!userId) return
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })))
+    await supabase.from('notifications').update({ read: true })
+      .eq('recipient_id', userId).eq('read', false)
+  }, [userId])
+
+  const markRead = useCallback(async (id: string) => {
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n))
+    await supabase.from('notifications').update({ read: true }).eq('id', id)
+  }, [])
 
   const unreadCount = notifications.filter(n => !n.read).length
-  const markAllRead = () => setNotifications(prev => prev.map(n => ({ ...n, read: true })))
-  const markRead = (id: string) => setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n))
 
   return { notifications, unreadCount, markAllRead, markRead }
 }

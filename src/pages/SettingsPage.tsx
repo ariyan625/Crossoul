@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Sun, Bell, ShieldCheck, Lock, Briefcase, Ticket, HelpCircle, LogOut,
-  ChevronRight, User, Check, Moon, Compass
+  ChevronRight, User, Check, Moon, Compass, Trash2, Eye, EyeOff, Mail
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
@@ -10,7 +10,7 @@ import { supabase } from '../lib/supabase'
 import PartnerOnboarding from '../components/business/PartnerOnboarding'
 import DigitalCard from '../components/layout/DigitalCard'
 
-type Pane = null | 'partner' | 'bridge'
+type Pane = null | 'partner' | 'bridge' | 'password' | 'help'
 
 const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDiscovery?: () => void }> = ({ onNavigateToBusiness, onNavigateToDiscovery }) => {
   const { profile, user, refreshProfile } = useAuth()
@@ -24,6 +24,22 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPw, setShowPw] = useState(false)
+  const [pwSaving, setPwSaving] = useState(false)
+  const [pwMsg, setPwMsg] = useState<{ text: string; ok: boolean } | null>(null)
+
+  const handleDeleteAccount = async () => {
+    if (!user) return
+    setDeleting(true)
+    await supabase.from('posts').delete().eq('user_id', user.id)
+    await supabase.from('users').delete().eq('id', user.id)
+    await supabase.auth.signOut()
+    setDeleting(false)
+  }
 
   const handleSave = async () => {
     if (!user?.id || !username.trim()) return
@@ -39,6 +55,16 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
     setSaving(false)
   }
 
+  const handlePasswordChange = async () => {
+    if (newPassword.length < 8) { setPwMsg({ text: 'Password must be at least 8 characters', ok: false }); return }
+    if (newPassword !== confirmPassword) { setPwMsg({ text: 'Passwords don\'t match', ok: false }); return }
+    setPwSaving(true); setPwMsg(null)
+    const { error } = await supabase.auth.updateUser({ password: newPassword })
+    if (error) { setPwMsg({ text: error.message, ok: false }) }
+    else { setPwMsg({ text: 'Password updated!', ok: true }); setNewPassword(''); setConfirmPassword('') }
+    setPwSaving(false)
+  }
+
   if (pane === 'partner') return (
     <SlidePane title="Partner Onboarding" onBack={() => setPane(null)}>
       <PartnerOnboarding onNavigateToDashboard={onNavigateToBusiness} />
@@ -48,6 +74,86 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
   if (pane === 'bridge') return (
     <SlidePane title="Bridge Cards" onBack={() => setPane(null)}>
       <DigitalCard />
+    </SlidePane>
+  )
+
+  if (pane === 'password') return (
+    <SlidePane title="Password & Security" onBack={() => { setPane(null); setPwMsg(null); setNewPassword(''); setConfirmPassword('') }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ padding: '0.875rem 1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
+          <Mail size={14} strokeWidth={2} color="var(--text-3)" />
+          <span style={{ fontSize: '0.82rem', color: 'var(--text-2)' }}>{user?.email}</span>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <label style={{ fontSize: '0.74rem', fontWeight: '600', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>New Password</label>
+          <div style={{ position: 'relative' }}>
+            <input
+              type={showPw ? 'text' : 'password'}
+              value={newPassword}
+              onChange={e => setNewPassword(e.target.value)}
+              placeholder="Min. 8 characters"
+              style={{ ...inputSt, paddingRight: '2.5rem' }}
+              onFocus={e => e.target.style.borderColor = 'var(--sep)'}
+              onBlur={e => e.target.style.borderColor = 'var(--sep-2)'}
+            />
+            <button
+              onClick={() => setShowPw(v => !v)}
+              style={{ position: 'absolute', right: '0.625rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)' }}
+            >
+              {showPw ? <EyeOff size={14} strokeWidth={2} /> : <Eye size={14} strokeWidth={2} />}
+            </button>
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <label style={{ fontSize: '0.74rem', fontWeight: '600', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Confirm Password</label>
+          <input
+            type={showPw ? 'text' : 'password'}
+            value={confirmPassword}
+            onChange={e => setConfirmPassword(e.target.value)}
+            placeholder="Repeat new password"
+            style={inputSt}
+            onFocus={e => e.target.style.borderColor = 'var(--sep)'}
+            onBlur={e => e.target.style.borderColor = 'var(--sep-2)'}
+          />
+        </div>
+        {pwMsg && (
+          <p style={{ fontSize: '0.8rem', fontWeight: '500', color: pwMsg.ok ? 'var(--green)' : 'var(--red)', margin: 0 }}>
+            {pwMsg.text}
+          </p>
+        )}
+        <button
+          onClick={handlePasswordChange}
+          disabled={pwSaving || !newPassword || !confirmPassword}
+          style={{
+            padding: '0.6rem 1.25rem', borderRadius: 'var(--r-lg)', border: 'none',
+            background: 'var(--accent)', color: 'var(--accent-fg)',
+            fontWeight: '600', fontSize: '0.82rem', cursor: (pwSaving || !newPassword || !confirmPassword) ? 'default' : 'pointer',
+            fontFamily: 'var(--font)', opacity: (pwSaving || !newPassword || !confirmPassword) ? 0.5 : 1,
+            alignSelf: 'flex-start', letterSpacing: 'var(--tracking)',
+          }}
+        >
+          {pwSaving ? 'Updating…' : 'Update Password'}
+        </button>
+      </div>
+    </SlidePane>
+  )
+
+  if (pane === 'help') return (
+    <SlidePane title="Help Center" onBack={() => setPane(null)}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        {[
+          { q: 'How do I join a Close Circle?', a: 'Go to the Circles tab, tap the search icon, and search by name. Tap "Request to Join" or "Join" depending on whether the circle requires approval.' },
+          { q: 'How do I post anonymously?', a: 'When composing a post, toggle the anonymous switch. Your real identity stays hidden — only your alias or a random name is shown.' },
+          { q: 'What is Resonance Matching?', a: 'It matches you with students who answered polls similarly. The higher the match score, the more aligned your vibes are.' },
+          { q: 'How do I delete my account?', a: 'Go to Settings → Danger Zone → Delete Account. This permanently removes all your data.' },
+          { q: 'Contact support', a: 'Email us at crossoul15@gmail.com — we typically respond within 24 hours.' },
+        ].map((item, i) => (
+          <div key={i} style={{ padding: '0.875rem 1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)' }}>
+            <p style={{ fontWeight: '600', fontSize: '0.875rem', color: 'var(--text-1)', marginBottom: '0.4rem' }}>{item.q}</p>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', lineHeight: 1.55, margin: 0 }}>{item.a}</p>
+          </div>
+        ))}
+      </div>
     </SlidePane>
   )
 
@@ -147,16 +253,66 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
       <SectionLabel>Account</SectionLabel>
       <SetGroup>
         <SetRow icon={<Compass size={14} strokeWidth={2} />} label="Discover Circles" chevron onClick={onNavigateToDiscovery} />
-        <SetRow icon={<Lock size={14} strokeWidth={2} />} label="Password & Security" chevron />
+        <SetRow icon={<Lock size={14} strokeWidth={2} />} label="Password & Security" chevron onClick={() => setPane('password')} />
         <SetRow icon={<Briefcase size={14} strokeWidth={2} />} label="Partner Onboarding" chevron onClick={() => setPane('partner')} />
         <SetRow icon={<Ticket size={14} strokeWidth={2} />} label="My Bridge Cards" chevron onClick={() => setPane('bridge')} />
-        <SetRow icon={<HelpCircle size={14} strokeWidth={2} />} label="Help Center" chevron last />
+        <SetRow icon={<HelpCircle size={14} strokeWidth={2} />} label="Help Center" chevron onClick={() => setPane('help')} last />
       </SetGroup>
 
       {/* ── Sign Out ── */}
       <SetGroup style={{ marginTop: '0.5rem' }}>
         <SetRow icon={<LogOut size={14} strokeWidth={2} />} label="Sign Out"
           labelColor="var(--text-2)" onClick={() => supabase.auth.signOut()} last />
+      </SetGroup>
+
+      {/* ── Danger Zone ── */}
+      <SectionLabel>Danger Zone</SectionLabel>
+      <SetGroup>
+        {showDeleteConfirm ? (
+          <div style={{ padding: '1rem' }}>
+            <p style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-1)', marginBottom: '0.35rem' }}>
+              Delete your account?
+            </p>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', lineHeight: 1.55, marginBottom: '1rem' }}>
+              This permanently deletes your profile, posts, and all data. It cannot be undone.
+            </p>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button
+                onClick={() => setShowDeleteConfirm(false)}
+                style={{
+                  flex: 1, padding: '0.55rem', borderRadius: 'var(--r-lg)',
+                  border: '1px solid var(--sep-2)', background: 'transparent',
+                  color: 'var(--text-2)', fontWeight: '500', cursor: 'pointer',
+                  fontFamily: 'var(--font)', fontSize: '0.82rem',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteAccount}
+                disabled={deleting}
+                style={{
+                  flex: 2, padding: '0.55rem', borderRadius: 'var(--r-lg)',
+                  border: 'none', background: 'var(--red)',
+                  color: '#fff', fontWeight: '600', cursor: deleting ? 'default' : 'pointer',
+                  fontFamily: 'var(--font)', fontSize: '0.82rem',
+                  opacity: deleting ? 0.6 : 1,
+                }}
+              >
+                {deleting ? 'Deleting…' : 'Yes, delete my account'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <SetRow
+            icon={<Trash2 size={14} strokeWidth={2} />}
+            label="Delete Account"
+            labelColor="var(--red)"
+            chevron
+            onClick={() => setShowDeleteConfirm(true)}
+            last
+          />
+        )}
       </SetGroup>
     </motion.div>
   )

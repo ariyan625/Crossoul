@@ -12,13 +12,15 @@ interface PostDraftProps {
   campusId: string
   onPostCreated: () => void
   initialExpanded?: boolean
+  circleId?: string
 }
 
 type DraftMode = 'post' | 'poll' | 'capsule' | 'confession'
 
-const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialExpanded = false }) => {
+const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialExpanded = false, circleId }) => {
   const { user, profile } = useAuth()
   const { showToast } = useToast()
+  const isMobile = window.innerWidth < 768
   const [isExpanded, setIsExpanded] = useState(initialExpanded)
   const [mode, setMode] = useState<DraftMode>('post')
   const [content, setContent] = useState('')
@@ -26,14 +28,10 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
   const [loading, setLoading] = useState(false)
   const [media, setMedia] = useState<{ url: string; type: 'image' | 'video' } | null>(null)
   const [uploadingMedia, setUploadingMedia] = useState(false)
-  // Poll state
   const [pollOptions, setPollOptions] = useState(['', ''])
   const [pollEndsAt, setPollEndsAt] = useState('')
-  // Capsule state
   const [publishAt, setPublishAt] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const isCircle = campusId && campusId !== 'home' && campusId !== 'global'
 
   const reset = () => {
     setContent(''); setMedia(null); setMode('post')
@@ -47,7 +45,7 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
     return !!content.trim() || !!media
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault()
     if (!user || !canSubmit()) return
     hapticLight()
@@ -75,6 +73,7 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
 
     const { data: post, error } = await supabase.from('posts').insert({
       user_id: user.id, campus_id: campusId_,
+      circle_id: circleId || null,
       content: content.trim() || null,
       is_anonymous: isAnon,
       alias_name: isAnon ? profile?.alias_name : null,
@@ -116,6 +115,7 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
     setUploadingMedia(false)
   }
 
+  // Collapsed pill
   if (!isExpanded) {
     return (
       <div
@@ -124,7 +124,7 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           background: 'var(--bg-2)', padding: '0.75rem 1rem',
           borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)',
           display: 'flex', alignItems: 'center', gap: '0.75rem',
-          cursor: 'text', marginBottom: '0.75rem',
+          cursor: 'text', marginBottom: '0.5rem',
           transition: 'border-color var(--t-fast)',
         }}
         onMouseEnter={e => (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--sep)'}
@@ -151,32 +151,66 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
   }
   const modeLabel: Record<DraftMode, string> = {
     post: 'New post',
-    poll: '📊 Poll',
-    capsule: '⏰ Time Capsule',
-    confession: '🔥 Confession',
+    poll: 'Poll',
+    capsule: 'Time Capsule',
+    confession: 'Confession',
+  }
+  const modeHelper: Record<DraftMode, string> = {
+    post: 'Start with a thought, question, or campus observation.',
+    poll: 'Ask the circle to choose. Great for plans, debates, and quick reads.',
+    capsule: 'Write something that unlocks later for your future self or circle.',
+    confession: 'Anonymous by default. Use it for honest, sensitive thoughts.',
   }
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
-      style={{
-        background: 'var(--bg-2)', padding: '1.25rem',
-        borderRadius: 'var(--r-lg)',
-        border: `1px solid ${mode !== 'post' ? modeColor[mode] + '60' : 'var(--sep)'}`,
-        marginBottom: '0.75rem',
-        transition: 'border-color 0.2s',
-      }}
-    >
+  const formInner = (
+    <>
+      {/* Drag handle (mobile only) */}
+      {isMobile && (
+        <div style={{ width: 36, height: 4, background: 'var(--sep)', borderRadius: 99, margin: '-0.25rem auto 1rem' }} />
+      )}
+
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.875rem' }}>
-        <span style={{ fontSize: '0.88rem', fontWeight: '700', color: modeColor[mode], letterSpacing: 'var(--tracking)' }}>
-          {modeLabel[mode]}
-        </span>
+        <div>
+          <span style={{ fontSize: '0.88rem', fontWeight: '700', color: modeColor[mode], letterSpacing: 'var(--tracking)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            {mode === 'post' && <Send size={13} strokeWidth={2} />}
+            {mode === 'poll' && <BarChart2 size={13} strokeWidth={2} />}
+            {mode === 'capsule' && <Clock size={13} strokeWidth={2} />}
+            {mode === 'confession' && <FlameKindling size={13} strokeWidth={2} />}
+            {modeLabel[mode]}
+          </span>
+          <p style={{ margin: '0.25rem 0 0', color: 'var(--text-3)', fontSize: '0.74rem', lineHeight: 1.45 }}>
+            {modeHelper[mode]}
+          </p>
+        </div>
         <button onClick={reset} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', padding: '0.25rem' }}>
           <X size={16} strokeWidth={2} />
         </button>
+      </div>
+
+      {/* Prompt chips */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem', marginBottom: '0.875rem' }}>
+        {['Study bridge?', 'Hot campus take', 'Cafe plan?'].map(prompt => (
+          <button
+            key={prompt}
+            type="button"
+            onClick={() => setContent(prev => prev || prompt)}
+            style={{
+              minHeight: 36,
+              border: '1px solid var(--sep-2)',
+              background: 'var(--bg-3)',
+              color: 'var(--text-2)',
+              borderRadius: 'var(--r-lg)',
+              cursor: 'pointer',
+              fontSize: '0.72rem',
+              fontWeight: '600',
+              fontFamily: 'var(--font)',
+              padding: '0.35rem 0.45rem',
+            }}
+          >
+            {prompt}
+          </button>
+        ))}
       </div>
 
       {/* Mode tabs */}
@@ -197,23 +231,20 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
             {m === 'post' ? 'Post' : m === 'poll' ? 'Poll' : 'Capsule'}
           </button>
         ))}
-        {isCircle && (
-          <button onClick={() => setMode(mode === 'confession' ? 'post' : 'confession')} style={{
-            padding: '0.3rem 0.65rem', borderRadius: 'var(--r-pill)',
-            border: `1px solid ${mode === 'confession' ? modeColor.confession : 'var(--sep-2)'}`,
-            background: mode === 'confession' ? 'rgba(239,68,68,0.12)' : 'transparent',
-            color: mode === 'confession' ? modeColor.confession : 'var(--text-3)',
-            fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
-            fontFamily: 'var(--font)', display: 'flex', alignItems: 'center', gap: '0.3rem',
-            transition: 'all 0.15s',
-          }}>
-            <FlameKindling size={11} strokeWidth={2} /> Confess
-          </button>
-        )}
+        <button onClick={() => setMode(mode === 'confession' ? 'post' : 'confession')} style={{
+          padding: '0.3rem 0.65rem', borderRadius: 'var(--r-pill)',
+          border: `1px solid ${mode === 'confession' ? modeColor.confession : 'var(--sep-2)'}`,
+          background: mode === 'confession' ? 'rgba(239,68,68,0.12)' : 'transparent',
+          color: mode === 'confession' ? modeColor.confession : 'var(--text-3)',
+          fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
+          fontFamily: 'var(--font)', display: 'flex', alignItems: 'center', gap: '0.3rem',
+          transition: 'all 0.15s',
+        }}>
+          <FlameKindling size={11} strokeWidth={2} /> Confess
+        </button>
       </div>
 
       <form onSubmit={handleSubmit}>
-        {/* Main textarea */}
         <textarea
           placeholder={
             mode === 'poll' ? 'What are you polling about?' :
@@ -225,16 +256,16 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           onChange={e => setContent(e.target.value)}
           autoFocus
           style={{
-            width: '100%', height: media ? 60 : mode === 'poll' ? 72 : 120,
+            width: '100%', height: media ? 60 : mode === 'poll' ? 72 : 110,
             border: 'none', outline: 'none',
             fontSize: '0.95rem', resize: 'none', fontFamily: 'var(--font)',
             color: 'var(--text-1)', background: 'var(--bg-3)',
             padding: '0.875rem 1rem', borderRadius: 'var(--r-lg)',
             lineHeight: '1.6', letterSpacing: 'var(--tracking)',
+            boxSizing: 'border-box',
           }}
         />
 
-        {/* Poll options */}
         <AnimatePresence>
           {mode === 'poll' && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ overflow: 'hidden' }}>
@@ -274,7 +305,6 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           )}
         </AnimatePresence>
 
-        {/* Capsule datetime */}
         <AnimatePresence>
           {mode === 'capsule' && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ overflow: 'hidden' }}>
@@ -294,7 +324,6 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           )}
         </AnimatePresence>
 
-        {/* Confession notice */}
         <AnimatePresence>
           {mode === 'confession' && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ overflow: 'hidden' }}>
@@ -306,7 +335,6 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           )}
         </AnimatePresence>
 
-        {/* Media preview */}
         {media && (
           <div style={{ position: 'relative', marginTop: '0.75rem', borderRadius: 'var(--r-lg)', overflow: 'hidden', border: '1px solid var(--sep-2)' }}>
             <button type="button" onClick={() => setMedia(null)} style={{ position: 'absolute', top: '0.5rem', right: '0.5rem', background: 'rgba(0,0,0,0.6)', color: 'white', border: 'none', borderRadius: 'var(--r-pill)', width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 10 }}>
@@ -354,6 +382,63 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           </button>
         </div>
       </form>
+    </>
+  )
+
+  // Mobile: render as bottom sheet overlay so form is always above the nav bar
+  if (isMobile) {
+    return (
+      <>
+        {/* Backdrop */}
+        <div
+          onClick={reset}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 350,
+            background: 'rgba(0,0,0,0.5)',
+            backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+          }}
+        />
+        {/* Sheet */}
+        <motion.div
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
+          transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
+          onClick={e => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: 0, right: 0, bottom: 0,
+            zIndex: 351,
+            maxHeight: `calc(100svh - 52px - env(safe-area-inset-top, 0px))`,
+            overflowY: 'auto',
+            background: 'var(--bg-2)',
+            borderRadius: 'var(--r-xl) var(--r-xl) 0 0',
+            border: `1px solid ${mode !== 'post' ? modeColor[mode] + '60' : 'var(--sep)'}`,
+            borderBottom: 'none',
+            padding: `1.25rem 1.25rem calc(80px + env(safe-area-inset-bottom, 0px))`,
+          }}
+        >
+          {formInner}
+        </motion.div>
+      </>
+    )
+  }
+
+  // Desktop: inline card
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+      style={{
+        background: 'var(--bg-2)', padding: '1.25rem',
+        borderRadius: 'var(--r-lg)',
+        border: `1px solid ${mode !== 'post' ? modeColor[mode] + '60' : 'var(--sep)'}`,
+        marginBottom: '0.75rem',
+        transition: 'border-color 0.2s',
+      }}
+    >
+      {formInner}
     </motion.div>
   )
 }

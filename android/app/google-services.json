@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:523219972208:android:9a12e105dabf69b6ae84b5",
+        "mobilesdk_app_id": "1:523219972208:android:83fc1e73713bf0dcae84b5",
         "android_client_info": {
-          "package_name": "com.company.crossoul1"
+          "package_name": "com.crossoul.app"
         }
       },
       "oauth_client": [],
