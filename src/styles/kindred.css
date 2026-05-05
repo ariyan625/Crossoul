@@ -201,6 +201,18 @@ body {
   overscroll-behavior: none;
 }
 
+/* Disable text selection on non-input elements — prevents native Android
+   text-selection toolbar from appearing on long-press during scroll */
+* {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, [contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* Mobile: enforce 16px minimum to avoid iOS auto-zoom on inputs */
 @media (max-width: 768px) {
   html { font-size: 16px; }
