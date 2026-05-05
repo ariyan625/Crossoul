@@ -201,7 +201,14 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
   if (pane === 'privacy') return (
     <SlidePane title="Privacy Policy" onBack={() => setPane(null)}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-        <p style={{ fontSize: '0.75rem', color: 'var(--text-3)', margin: 0 }}>Last updated: May 2025</p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <p style={{ fontSize: '0.75rem', color: 'var(--text-3)', margin: 0 }}>Last updated: May 2025</p>
+          <a href="https://gist.github.com/crossoul-sys/1c595e973bf66cd031df74f3947825c0"
+            target="_blank" rel="noopener noreferrer"
+            style={{ fontSize: '0.72rem', color: 'var(--accent)', textDecoration: 'none', fontWeight: '600' }}>
+            Full version ↗
+          </a>
+        </div>
         {[
           {
             h: 'Who we are',
