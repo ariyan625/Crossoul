@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import {
   Sun, Bell, ShieldCheck, Lock, Briefcase, Ticket, HelpCircle, LogOut,
@@ -56,6 +56,20 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
     setSaving(false)
   }
 
+  const closePane = () => {
+    if (pane === 'password') { setPwMsg(null); setNewPassword(''); setConfirmPassword('') }
+    setPane(null)
+  }
+
+  useEffect(() => {
+    if (pane) {
+      window.__cxBackInterceptor = closePane
+    } else {
+      window.__cxBackInterceptor = null
+    }
+    return () => { window.__cxBackInterceptor = null }
+  }, [pane])
+
   const handlePasswordChange = async () => {
     if (newPassword.length < 8) { setPwMsg({ text: 'Password must be at least 8 characters', ok: false }); return }
     if (newPassword !== confirmPassword) { setPwMsg({ text: 'Passwords don\'t match', ok: false }); return }
@@ -87,7 +101,7 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
   )
 
   if (pane === 'password') return (
-    <SlidePane title="Password & Security" onBack={() => { setPane(null); setPwMsg(null); setNewPassword(''); setConfirmPassword('') }}>
+    <SlidePane title="Password & Security" onBack={closePane}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         <div style={{ padding: '0.875rem 1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
           <Mail size={14} strokeWidth={2} color="var(--text-3)" />

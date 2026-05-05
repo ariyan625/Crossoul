@@ -4,6 +4,7 @@ declare global {
   interface Window {
     Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string }
     __cxActiveConversationId?: string | null
+    __cxBackInterceptor?: (() => void) | null
   }
 }
 
@@ -46,6 +47,12 @@ export function useAndroidBackHandler(showToast?: (msg: string) => void) {
           const view = state?.view
           // "Home" = global feed, discovery, or freshly booted (no state yet)
           const isOnHome = !view || view === 'global' || view === 'discovery'
+
+          // Let registered interceptors (e.g. Settings pane) handle back first
+          if (window.__cxBackInterceptor) {
+            window.__cxBackInterceptor()
+            return
+          }
 
           // Any inner screen (chats list, specific chat, profile, settings, etc.)
           if (!isOnHome) {

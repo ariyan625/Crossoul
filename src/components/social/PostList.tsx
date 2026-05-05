@@ -98,9 +98,19 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
       }
     })
 
+    const unsubConfirmed = appEvents.on('post:confirmed', (postId: string) => {
+      fetchSinglePost(postId)
+    })
+
+    const unsubFailed = appEvents.on('post:failed', () => {
+      setPosts(prev => prev.filter(p => !p._optimistic))
+    })
+
     return () => {
       supabase.removeChannel(channel)
       unsubOptimistic()
+      unsubConfirmed()
+      unsubFailed()
     }
   }, [campusId, user, frequency, confessionsOnly])
 

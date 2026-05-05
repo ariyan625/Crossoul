@@ -85,6 +85,7 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
     if (error) {
       hapticError()
       showToast('Failed to post.', 'error')
+      appEvents.emit('post:failed')
     } else if (post && mode === 'poll') {
       const validOptions = pollOptions.filter(o => o.trim()).map(text => ({ text: text.trim(), votes: 0 }))
       await supabase.from('post_polls').insert({
@@ -92,9 +93,11 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
         options: validOptions,
         ends_at: pollEndsAt ? new Date(pollEndsAt).toISOString() : null,
       })
+      appEvents.emit('post:confirmed', post.id)
       hapticSuccess()
       showToast('Poll posted!', 'success')
-    } else {
+    } else if (post) {
+      appEvents.emit('post:confirmed', post.id)
       hapticSuccess()
       showToast(mode === 'capsule' ? '⏰ Time capsule set!' : 'Posted.', 'success')
     }
