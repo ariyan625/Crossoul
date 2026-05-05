@@ -115,6 +115,7 @@ function App() {
   const lastPushedRef = useRef<string>('')
 
   const handleViewChange = (view: string, communityId?: string, isNew?: boolean, data?: any) => {
+    setShowMenu(false)
     setActiveView(view as ViewType)
     setIsFirstPostMode(!!isNew)
     if (view === 'chats' && data?.conversationId) {
@@ -124,7 +125,7 @@ function App() {
     }
     if (view === 'circles' && data?.circleId) {
       setTargetCircleId(data.circleId)
-    } else if (view !== 'circles') {
+    } else {
       setTargetCircleId(null)
     }
     if (communityId) {
@@ -424,7 +425,7 @@ function App() {
       onSearchOpen={activeView === 'global' ? () => setShowSearch(true) : undefined}
       onMenuOpen={() => setShowMenu(true)}
     >
-      {activeView !== 'chats' && (
+      {['global', 'communal', 'discovery', 'pulse', 'whisper', 'cafes'].includes(activeView) && (
         <OnboardingBanner
           currentView={activeView}
           onNavigate={(view) => handleViewChange(view)}

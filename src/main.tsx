@@ -6,6 +6,11 @@ import { ToastProvider } from './components/shared/Toast'
 import { ThemeProvider } from './context/ThemeContext'
 import { DialProvider } from './context/DialContext'
 import { ErrorBoundary } from './components/shared/ErrorBoundary'
+import { initSentry } from './lib/sentry'
+import { initAnalytics } from './lib/analytics'
+
+initSentry()
+initAnalytics()
 
 // --vh: real viewport height for mobile (avoids 100vh browser chrome issues)
 function setVh() {

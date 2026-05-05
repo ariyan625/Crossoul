@@ -2,7 +2,8 @@ import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Sun, Bell, ShieldCheck, Lock, Briefcase, Ticket, HelpCircle, LogOut,
-  ChevronRight, User, Check, Moon, Compass, Trash2, Eye, EyeOff, Mail
+  ChevronRight, User, Check, Moon, Compass, Trash2, Eye, EyeOff, Mail,
+  FileText, Scale
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
@@ -10,7 +11,7 @@ import { supabase } from '../lib/supabase'
 import PartnerOnboarding from '../components/business/PartnerOnboarding'
 import DigitalCard from '../components/layout/DigitalCard'
 
-type Pane = null | 'partner' | 'bridge' | 'password' | 'help'
+type Pane = null | 'partner' | 'bridge' | 'password' | 'help' | 'privacy' | 'terms'
 
 const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDiscovery?: () => void }> = ({ onNavigateToBusiness, onNavigateToDiscovery }) => {
   const { profile, user, refreshProfile } = useAuth()
@@ -63,6 +64,14 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
     if (error) { setPwMsg({ text: error.message, ok: false }) }
     else { setPwMsg({ text: 'Password updated!', ok: true }); setNewPassword(''); setConfirmPassword('') }
     setPwSaving(false)
+  }
+
+  const inputSt: React.CSSProperties = {
+    width: '100%', padding: '0.6rem 0.75rem',
+    borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)',
+    background: 'var(--bg-3)', color: 'var(--text-1)',
+    fontSize: '0.875rem', outline: 'none', fontFamily: 'var(--font)',
+    letterSpacing: 'var(--tracking)', transition: 'border-color var(--t-fast)',
   }
 
   if (pane === 'partner') return (
@@ -157,13 +166,115 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
     </SlidePane>
   )
 
-  const inputSt: React.CSSProperties = {
-    width: '100%', padding: '0.6rem 0.75rem',
-    borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)',
-    background: 'var(--bg-3)', color: 'var(--text-1)',
-    fontSize: '0.875rem', outline: 'none', fontFamily: 'var(--font)',
-    letterSpacing: 'var(--tracking)', transition: 'border-color var(--t-fast)',
-  }
+  if (pane === 'privacy') return (
+    <SlidePane title="Privacy Policy" onBack={() => setPane(null)}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <p style={{ fontSize: '0.75rem', color: 'var(--text-3)', margin: 0 }}>Last updated: May 2025</p>
+        {[
+          {
+            h: 'Who we are',
+            b: 'CROSSOUL ("we", "us", "our") is a student social platform operated by crossoul15@gmail.com. This policy explains how we collect, use, and protect your data when you use the CROSSOUL mobile app.',
+          },
+          {
+            h: 'What we collect',
+            b: 'Account info: email address, username, alias name, bio, and profile photo. Content: posts, comments, messages, polls, and circle activity you create. Usage data: device type, app interactions, and feature usage collected anonymously. Cafe discovery: approximate location (only when you choose to discover nearby cafes).',
+          },
+          {
+            h: 'How we use your data',
+            b: 'To provide core app features (feed, messaging, circles, cafe reservations). To match you with resonant students via Resonance Matching. To send in-app notifications about your connections and circles. To improve the app through aggregated, anonymised analytics. We never sell your personal data to third parties.',
+          },
+          {
+            h: 'Data storage and security',
+            b: 'Your data is stored on Supabase (supabase.com), a SOC 2 compliant cloud database hosted on AWS. All traffic is encrypted with TLS. Passwords are hashed with bcrypt and never stored in plain text. Row-level security policies ensure you can only access data you are permitted to see.',
+          },
+          {
+            h: 'Anonymous posts',
+            b: 'When you post anonymously, your user_id is never included in the public post data. Only you (and CROSSOUL admins) can link an anonymous post back to your account.',
+          },
+          {
+            h: 'Your rights',
+            b: 'You may delete your account at any time via Settings → Danger Zone → Delete Account. This permanently removes your profile, posts, and all associated data. You may request an export of your data by emailing crossoul15@gmail.com.',
+          },
+          {
+            h: 'Third-party services',
+            b: 'We use Supabase for database and authentication. No other third-party analytics or advertising SDKs are embedded in the app at this time.',
+          },
+          {
+            h: 'Children',
+            b: 'CROSSOUL is intended for users aged 13 and above. If you are under 18, please ensure a parent or guardian has reviewed this policy.',
+          },
+          {
+            h: 'Contact us',
+            b: 'For privacy questions or data requests, email crossoul15@gmail.com. We aim to respond within 72 hours.',
+          },
+        ].map((s, i) => (
+          <div key={i}>
+            <p style={{ fontWeight: '700', fontSize: '0.875rem', color: 'var(--text-1)', marginBottom: '0.35rem' }}>{s.h}</p>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', lineHeight: 1.65, margin: 0 }}>{s.b}</p>
+          </div>
+        ))}
+      </div>
+    </SlidePane>
+  )
+
+  if (pane === 'terms') return (
+    <SlidePane title="Terms of Service" onBack={() => setPane(null)}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <p style={{ fontSize: '0.75rem', color: 'var(--text-3)', margin: 0 }}>Last updated: May 2025</p>
+        {[
+          {
+            h: 'Acceptance',
+            b: 'By creating an account or using CROSSOUL, you agree to these Terms of Service. If you do not agree, do not use the app.',
+          },
+          {
+            h: 'Eligibility',
+            b: 'You must be at least 13 years old to use CROSSOUL. By registering, you confirm you meet this requirement. Users under 18 must have parental or guardian consent.',
+          },
+          {
+            h: 'Your account',
+            b: 'You are responsible for maintaining the security of your account credentials. You must not share your login with others. You are responsible for all activity that occurs under your account.',
+          },
+          {
+            h: 'Acceptable use',
+            b: 'You agree not to: post content that is illegal, harassing, defamatory, obscene, or promotes violence or discrimination; impersonate another person or create misleading accounts; attempt to access another user\'s private data; spam, flood, or abuse the platform\'s posting, messaging, or circle features; scrape, crawl, or otherwise extract data from the platform without permission.',
+          },
+          {
+            h: 'User content',
+            b: 'You retain ownership of the content you create. By posting content on CROSSOUL, you grant us a non-exclusive, royalty-free, worldwide licence to display, store, and distribute that content within the app. You may delete your content at any time.',
+          },
+          {
+            h: 'Anonymous content',
+            b: 'Anonymous posts hide your identity publicly, but CROSSOUL may reveal your identity if required by law, or to investigate serious violations of these Terms.',
+          },
+          {
+            h: 'Partner cafes',
+            b: 'Businesses that list cafes on CROSSOUL are responsible for the accuracy of their information, including hours, menus, and FSSAI licensing. CROSSOUL is not liable for any disputes between users and partner cafes.',
+          },
+          {
+            h: 'Termination',
+            b: 'We reserve the right to suspend or delete accounts that violate these Terms, without prior notice. You may also delete your account at any time via Settings.',
+          },
+          {
+            h: 'Limitation of liability',
+            b: 'CROSSOUL is provided "as is" without warranties of any kind. To the maximum extent permitted by law, we are not liable for any indirect, incidental, or consequential damages arising from your use of the app.',
+          },
+          {
+            h: 'Changes to these Terms',
+            b: 'We may update these Terms at any time. Continued use of the app after changes constitutes acceptance. Material changes will be notified via in-app notification.',
+          },
+          {
+            h: 'Contact',
+            b: 'For questions about these Terms, email crossoul15@gmail.com.',
+          },
+        ].map((s, i) => (
+          <div key={i}>
+            <p style={{ fontWeight: '700', fontSize: '0.875rem', color: 'var(--text-1)', marginBottom: '0.35rem' }}>{s.h}</p>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', lineHeight: 1.65, margin: 0 }}>{s.b}</p>
+          </div>
+        ))}
+      </div>
+    </SlidePane>
+  )
 
   return (
     <motion.div
@@ -263,6 +374,13 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
       <SetGroup style={{ marginTop: '0.5rem' }}>
         <SetRow icon={<LogOut size={14} strokeWidth={2} />} label="Sign Out"
           labelColor="var(--text-2)" onClick={() => supabase.auth.signOut()} last />
+      </SetGroup>
+
+      {/* ── Legal ── */}
+      <SectionLabel>Legal</SectionLabel>
+      <SetGroup>
+        <SetRow icon={<FileText size={14} strokeWidth={2} />} label="Privacy Policy" chevron onClick={() => setPane('privacy')} />
+        <SetRow icon={<Scale size={14} strokeWidth={2} />} label="Terms of Service" chevron onClick={() => setPane('terms')} last />
       </SetGroup>
 
       {/* ── Danger Zone ── */}

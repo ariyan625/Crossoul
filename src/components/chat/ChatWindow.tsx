@@ -1634,7 +1634,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                   }}
                 >
                   {/* Sender name for received (first in group) */}
-                  {!isMe && isFirst && (
+                  {convMeta?.type === 'group' && !isMe && isFirst && (
                     <p style={{
                       margin: '0 0 0.15rem', fontSize: '0.72rem',
                       fontWeight: '700', color: 'var(--chat-out, #2563EB)', lineHeight: 1,

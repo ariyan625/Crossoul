@@ -1,77 +1,198 @@
-# React + TypeScript + Vite
+# CROSSOUL
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Student resonance platform — social feed, close circles, cafe discovery, and anonymous pulse.
 
-Currently, two official plugins are available:
+Built with React 19 + Vite + TypeScript + Supabase + Capacitor 8 (Android/iOS).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## Prerequisites
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Node.js 20+
+- npm 10+
+- Java 17+ (for Android builds)
+- Android Studio with SDK 34 (for Android)
+- Xcode 15+ (for iOS, macOS only)
 
-## Expanding the ESLint configuration
+---
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Local development
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+### 1. Clone and install
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+git clone <repo-url>
+cd "mb crossoul"
+npm install
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+### 2. Configure environment
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+Copy the example and fill in your keys:
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**
-    
-    /*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+cp .env.local.example .env.local
 ```
 
-# Crossoul
+Required variables:
+
+```env
+VITE_SUPABASE_URL=https://<project>.supabase.co
+VITE_SUPABASE_ANON_KEY=<anon-key>
+```
+
+Optional (leave empty to disable):
+
+```env
+VITE_SENTRY_DSN=           # sentry.io project DSN
+VITE_POSTHOG_KEY=          # posthog.com project key
+VITE_POSTHOG_HOST=https://app.posthog.com
+```
+
+Firebase push (for web push notifications):
+
+```env
+VITE_FIREBASE_API_KEY=
+VITE_FIREBASE_AUTH_DOMAIN=
+VITE_FIREBASE_PROJECT_ID=
+VITE_FIREBASE_STORAGE_BUCKET=
+VITE_FIREBASE_MESSAGING_SENDER_ID=
+VITE_FIREBASE_APP_ID=
+VITE_FIREBASE_VAPID_KEY=
+```
+
+### 3. Run database migrations
+
+Apply all migrations in order via the Supabase dashboard SQL editor, or using the CLI:
+
+```bash
+supabase db push
+```
+
+Migrations are in `supabase/migrations/`. Apply 001 through 018 in order.
+
+### 4. Start dev server
+
+```bash
+npm run dev
+```
+
+App runs at `http://localhost:5175`.
+
+---
+
+## Android build
+
+### Debug (for testing on device)
+
+```bash
+npm run build
+npx cap sync android
+npx cap open android   # opens Android Studio
+# Run → Run 'app' on connected device
+```
+
+Or via ADB after opening Android Studio once to let Gradle sync:
+
+```bash
+cd android && ./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Release (for Play Store)
+
+1. Generate a keystore (one-time, store it securely):
+
+```bash
+keytool -genkey -v -keystore crossoul.jks \
+  -alias crossoul -keyalg RSA -keysize 2048 -validity 10000
+```
+
+2. Add signing config to `android/app/build.gradle`:
+
+```groovy
+android {
+    signingConfigs {
+        release {
+            storeFile file('../../crossoul.jks')
+            storePassword System.getenv('CROSSOUL_STORE_PW')
+            keyAlias 'crossoul'
+            keyPassword System.getenv('CROSSOUL_KEY_PW')
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+```
+
+3. Build the AAB:
+
+```bash
+npm run build && npx cap sync android
+cd android && ./gradlew bundleRelease
+# Output: android/app/build/outputs/bundle/release/app-release.aab
+```
+
+---
+
+## iOS build
+
+1. Install CocoaPods: `sudo gem install cocoapods`
+2. Sync:
+
+```bash
+npm run build && npx cap sync ios
+npx cap open ios   # opens Xcode
+```
+
+3. In Xcode: set your Team (Apple Developer account), then Product → Archive → Distribute App.
+
+---
+
+## Project structure
+
+```
+src/
+  App.tsx                  # Root: routing, view state
+  main.tsx                 # Entry: Sentry + PostHog init, viewport setup
+  components/
+    social/                # PostList, PostDraft, ChatWindow, etc.
+    chat/                  # ChatSidebar, ChatWindow
+    discovery/             # CommunityDiscovery, CafeDiscovery, ResonanceMatching
+    business/              # BusinessDashboard, PartnerOnboarding
+    whisper/               # Close Circles (WhisperView)
+    layout/                # KindredLayout, FeedMenu, DigitalCard
+    shared/                # ErrorBoundary, Toast, OnboardingBanner, etc.
+  pages/
+    SettingsPage.tsx        # Settings with Privacy Policy + ToS panes
+    ChatPage.tsx            # Chat overlay page
+    NotificationsPage.tsx
+    ProfileView.tsx
+  context/                 # AuthContext, ThemeContext, DialContext
+  hooks/                   # useCache, useHaptics, useNetworkStatus, etc.
+  lib/                     # supabase.ts, analytics.ts, sentry.ts, deepLink.ts
+  styles/                  # kindred.css (design tokens + global styles)
+supabase/
+  migrations/              # 001–018 SQL migrations
+android/                   # Capacitor Android project
+ios/                       # Capacitor iOS project
+```
+
+---
+
+## Key environment notes
+
+- Never commit `.env.local` — it is gitignored
+- Never expose `SUPABASE_SERVICE_ROLE_KEY` in the client bundle
+- The anon key is safe to ship — RLS policies enforce all access control
+
+---
+
+## Contact
+
+crossoul15@gmail.com

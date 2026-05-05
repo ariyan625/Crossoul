@@ -147,7 +147,7 @@ const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }
     setSelected(circle)
     setPasscodeInput('')
     setPasscodeError(false)
-    if (circle.is_locked && circle.has_passcode) {
+    if (circle.is_locked && circle.has_passcode && circle.creator_id !== user?.id) {
       setScreen('passcode')
     } else {
       enterCircle(circle)

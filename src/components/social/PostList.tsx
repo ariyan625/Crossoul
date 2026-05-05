@@ -206,20 +206,21 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
   }
 
   const fetchPollData = async (postIds: string[]) => {
-    const { data: pollData } = await supabase.from('post_polls').select('*').in('post_id', postIds)
-    if (pollData?.length) {
+    const [pollRes, votesRes] = await Promise.all([
+      supabase.from('post_polls').select('*').in('post_id', postIds),
+      user
+        ? supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds).eq('user_id', user.id)
+        : Promise.resolve({ data: null, error: null }),
+    ])
+    if (pollRes.data?.length) {
       const newPolls: Record<string, PollData> = {}
-      pollData.forEach((p: any) => { newPolls[p.post_id] = { options: p.options, ends_at: p.ends_at } })
+      pollRes.data.forEach((p: any) => { newPolls[p.post_id] = { options: p.options, ends_at: p.ends_at } })
       setPolls(prev => ({ ...prev, ...newPolls }))
     }
-    if (user && pollData?.length) {
-      const { data: voteData } = await supabase.from('poll_votes').select('post_id, option_index')
-        .in('post_id', pollData.map((p: any) => p.post_id)).eq('user_id', user.id)
-      if (voteData?.length) {
-        const newVotes: Record<string, number> = {}
-        voteData.forEach((v: any) => { newVotes[v.post_id] = v.option_index })
-        setMyVotes(prev => ({ ...prev, ...newVotes }))
-      }
+    if (votesRes.data?.length) {
+      const newVotes: Record<string, number> = {}
+      votesRes.data.forEach((v: any) => { newVotes[v.post_id] = v.option_index })
+      setMyVotes(prev => ({ ...prev, ...newVotes }))
     }
   }
 
