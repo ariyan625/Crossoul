@@ -379,12 +379,26 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     }
   }
 
-  const handleSafetyAction = (action: 'report' | 'block', userId?: string) => {
+  const handleSafetyAction = async (action: 'report' | 'block', userId?: string, postId?: string) => {
     setOpenMenuId(null)
     if (action === 'block' && userId) {
       setHiddenUserIds(prev => new Set(prev).add(userId))
+      showToast('User hidden from this session')
+      return
     }
-    showToast(action === 'report' ? 'Post reported for review' : 'User hidden from this session')
+    if (action === 'report' && user) {
+      const payload: Record<string, string> = { reporter_id: user.id, reason: 'inappropriate' }
+      if (postId) payload.post_id = postId
+      else if (userId) payload.reported_user_id = userId
+      const { error } = await supabase.from('reports').insert(payload)
+      if (error && error.code === '23505') {
+        showToast('Already reported', 'error')
+      } else if (error) {
+        showToast('Failed to report', 'error')
+      } else {
+        showToast('Reported — we will review shortly')
+      }
+    }
   }
 
   if (loading) return (
@@ -678,7 +692,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
                                 }}
                               >
                                 <button
-                                  onClick={() => handleSafetyAction('report', post.user_id ?? undefined)}
+                                  onClick={() => handleSafetyAction('report', post.user_id ?? undefined, post.id)}
                                   style={{
                                     width: '100%', padding: '0.72rem 1rem',
                                     background: 'none', border: 'none', cursor: 'pointer',

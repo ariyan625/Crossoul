@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import {
   Sun, Bell, ShieldCheck, Lock, Briefcase, Ticket, HelpCircle, LogOut,
   ChevronRight, User, Check, Moon, Compass, Trash2, Eye, EyeOff, Mail,
-  FileText, Scale
+  FileText, Scale, Download
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
@@ -54,6 +54,24 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
     if (error) { setSaveError(error.message) }
     else { setSaved(true); refreshProfile(); setTimeout(() => setSaved(false), 2500) }
     setSaving(false)
+  }
+
+  const handleExportData = async () => {
+    if (!user) return
+    const [postsRes, profileRes] = await Promise.all([
+      supabase.from('posts').select('content, created_at, is_anonymous, post_type').eq('user_id', user.id),
+      supabase.from('users').select('username, alias_name, bio, created_at').eq('id', user.id).single(),
+    ])
+    const exportData = {
+      exported_at: new Date().toISOString(),
+      profile: profileRes.data ?? {},
+      posts: postsRes.data ?? [],
+    }
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = `crossoul-data-${Date.now()}.json`
+    a.click(); URL.revokeObjectURL(url)
   }
 
   const closePane = () => {
@@ -394,7 +412,8 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
       <SectionLabel>Legal</SectionLabel>
       <SetGroup>
         <SetRow icon={<FileText size={14} strokeWidth={2} />} label="Privacy Policy" chevron onClick={() => setPane('privacy')} />
-        <SetRow icon={<Scale size={14} strokeWidth={2} />} label="Terms of Service" chevron onClick={() => setPane('terms')} last />
+        <SetRow icon={<Scale size={14} strokeWidth={2} />} label="Terms of Service" chevron onClick={() => setPane('terms')} />
+        <SetRow icon={<Download size={14} strokeWidth={2} />} label="Export My Data" chevron onClick={handleExportData} last />
       </SetGroup>
 
       {/* ── Danger Zone ── */}
