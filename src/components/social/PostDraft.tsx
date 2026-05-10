@@ -4,9 +4,29 @@ import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../shared/Toast'
 import { appEvents } from '../../events'
 import { hapticLight, hapticSuccess, hapticError } from '../../hooks/useHaptics'
+import { track } from '../../lib/analytics'
 import { motion, AnimatePresence } from 'framer-motion'
 import { User, ShieldCheck, Image, X, Loader2, Send, BarChart2, Clock, FlameKindling, Plus, Trash2 } from 'lucide-react'
 import { compressImage } from '../../lib/imageCompression'
+
+function checkVideoDuration(file: File, maxSeconds: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file)
+    const video = document.createElement('video')
+    // Fail-open: if metadata can't be read within 5s, let the upload attempt
+    const cleanup = (result: boolean) => { URL.revokeObjectURL(url); resolve(result) }
+    const timer = setTimeout(() => cleanup(true), 5000)
+    video.preload = 'metadata'
+    video.onloadedmetadata = () => {
+      clearTimeout(timer)
+      const dur = video.duration
+      // Fail-open if duration is Infinity/NaN (some formats report this before fully buffered)
+      cleanup(!isFinite(dur) || dur <= maxSeconds)
+    }
+    video.onerror = () => { clearTimeout(timer); cleanup(true) }
+    video.src = url
+  })
+}
 
 interface PostDraftProps {
   campusId: string
@@ -32,6 +52,7 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
   const [pollEndsAt, setPollEndsAt] = useState('')
   const [publishAt, setPublishAt] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const pickingFileRef = useRef(false)
 
   const reset = () => {
     setContent(''); setMedia(null); setMode('post')
@@ -96,10 +117,12 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
       appEvents.emit('post:confirmed', post.id)
       hapticSuccess()
       showToast('Poll posted!', 'success')
+      track('post_created', { type: 'poll', anonymous: isAnon })
     } else if (post) {
       appEvents.emit('post:confirmed', post.id)
       hapticSuccess()
-      showToast(mode === 'capsule' ? '⏰ Time capsule set!' : 'Posted.', 'success')
+      showToast(mode === 'capsule' ? 'Time capsule sealed.' : 'Posted.', 'success')
+      track('post_created', { type: mode, anonymous: isAnon, has_media: !!media })
     }
     setLoading(false)
   }
@@ -107,42 +130,73 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file || !user) return
+
+    // Block backdrop from resetting the form while file is being processed
+    pickingFileRef.current = true
     setUploadingMedia(true)
-    const compressed = await compressImage(file)
-    const filePath = `${user.id}/${Math.random()}.${compressed.name.split('.').pop()}`
-    const { error } = await supabase.storage.from('post-media').upload(filePath, compressed)
-    if (!error) {
-      const { data: { publicUrl } } = supabase.storage.from('post-media').getPublicUrl(filePath)
-      setMedia({ url: publicUrl, type: file.type.startsWith('image/') ? 'image' : 'video' })
+
+    if (fileInputRef.current) fileInputRef.current.value = ''
+
+    const ext = (file.name.split('.').pop() ?? '').toLowerCase()
+    const VIDEO_EXTS = ['mp4', 'webm', 'mov', 'avi', '3gp', 'm4v', 'mkv']
+    // Detect by MIME type first, fall back to extension (Android often sends empty type)
+    const isVideo = file.type.startsWith('video/') || VIDEO_EXTS.includes(ext)
+    const isGif   = file.type === 'image/gif'     || ext === 'gif'
+    // Derive a reliable MIME type for the upload
+    const mimeType = file.type || (isVideo ? 'video/mp4' : isGif ? 'image/gif' : 'image/jpeg')
+
+    if (isVideo) {
+      const ok = await checkVideoDuration(file, 30)
+      if (!ok) { showToast('Video must be 30 seconds or less.', 'error'); pickingFileRef.current = false; setUploadingMedia(false); return }
     }
-    setUploadingMedia(false)
+
+    try {
+      const toUpload = (isGif || isVideo) ? file : await compressImage(file)
+      const filePath = `${user.id}/${Date.now()}.${ext || 'bin'}`
+      const { error } = await supabase.storage.from('post-media').upload(filePath, toUpload, {
+        contentType: mimeType,
+      })
+      if (error) {
+        console.error('[upload]', error.message, error)
+        showToast(`Upload failed: ${error.message}`, 'error')
+      } else {
+        const { data: { publicUrl } } = supabase.storage.from('post-media').getPublicUrl(filePath)
+        setMedia({ url: publicUrl, type: isVideo ? 'video' : 'image' })
+      }
+    } catch (err: any) {
+      console.error('[upload caught]', err)
+      showToast('Upload failed. Try again.', 'error')
+    } finally {
+      setUploadingMedia(false)
+      pickingFileRef.current = false
+    }
   }
 
-  // Collapsed pill
+  // Collapsed → floating action button (Twitter/Reddit style)
   if (!isExpanded) {
     return (
-      <div
+      <button
+        type="button"
         onClick={() => { setIsExpanded(true); hapticLight() }}
+        aria-label="New post"
         style={{
-          background: 'var(--bg-2)', padding: '0.75rem 1rem',
-          borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)',
-          display: 'flex', alignItems: 'center', gap: '0.75rem',
-          cursor: 'text', marginBottom: '0.5rem',
-          transition: 'border-color var(--t-fast)',
+          position: 'fixed',
+          right: 'max(1rem, env(safe-area-inset-right))',
+          bottom: `calc(${isMobile ? '92px' : '24px'} + env(safe-area-inset-bottom, 0px))`,
+          width: 56, height: 56, borderRadius: '50%',
+          background: 'linear-gradient(135deg, #7C3AED, #EC4899)',
+          color: '#fff', border: 'none', cursor: 'pointer',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          boxShadow: '0 8px 24px rgba(124,58,237,0.45), 0 2px 6px rgba(0,0,0,0.18)',
+          zIndex: 320,
+          transition: 'transform 0.15s ease, box-shadow 0.15s ease',
         }}
-        onMouseEnter={e => (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--sep)'}
-        onMouseLeave={e => (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--sep-2)'}
+        onMouseDown={e => (e.currentTarget as HTMLButtonElement).style.transform = 'scale(0.92)'}
+        onMouseUp={e => (e.currentTarget as HTMLButtonElement).style.transform = 'scale(1)'}
+        onMouseLeave={e => (e.currentTarget as HTMLButtonElement).style.transform = 'scale(1)'}
       >
-        <div style={{ width: 32, height: 32, borderRadius: 'var(--r-pill)', background: 'var(--bg-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-3)', flexShrink: 0 }}>
-          <User size={16} strokeWidth={2} />
-        </div>
-        <span style={{ flex: 1, fontSize: '0.9rem', color: 'var(--text-3)' }}>Share a thought…</span>
-        <div style={{ display: 'flex', gap: '0.5rem', color: 'var(--text-4)' }}>
-          <Image size={15} strokeWidth={2} />
-          <BarChart2 size={15} strokeWidth={2} />
-          <Clock size={15} strokeWidth={2} />
-        </div>
-      </div>
+        <Plus size={26} strokeWidth={2.5} />
+      </button>
     )
   }
 
@@ -394,7 +448,7 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
       <>
         {/* Backdrop */}
         <div
-          onClick={reset}
+          onClick={() => { if (!pickingFileRef.current) reset() }}
           style={{
             position: 'fixed', inset: 0, zIndex: 350,
             background: 'rgba(0,0,0,0.5)',

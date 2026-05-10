@@ -89,6 +89,11 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, (payload: any) => {
         if (!confessionsOnly) fetchSinglePost(payload.new.id)
       })
+      // Recompute poll counts when anyone votes / unvotes
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'poll_votes' }, (payload: any) => {
+        const postId = (payload.new as any)?.post_id ?? (payload.old as any)?.post_id
+        if (postId) fetchPollData([postId])
+      })
       .subscribe()
 
     const unsubOptimistic = appEvents.on('post:optimistic', (post: Post) => {
@@ -216,20 +221,34 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
   }
 
   const fetchPollData = async (postIds: string[]) => {
-    const [pollRes, votesRes] = await Promise.all([
+    const [pollRes, myVotesRes, allVotesRes] = await Promise.all([
       supabase.from('post_polls').select('*').in('post_id', postIds),
       user
         ? supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds).eq('user_id', user.id)
         : Promise.resolve({ data: null, error: null }),
+      // Source of truth: tally counts from poll_votes
+      supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds),
     ])
+
+    const counts: Record<string, number[]> = {}
+    ;(allVotesRes.data ?? []).forEach((v: any) => {
+      if (!counts[v.post_id]) counts[v.post_id] = []
+      counts[v.post_id][v.option_index] = (counts[v.post_id][v.option_index] || 0) + 1
+    })
+
     if (pollRes.data?.length) {
       const newPolls: Record<string, PollData> = {}
-      pollRes.data.forEach((p: any) => { newPolls[p.post_id] = { options: p.options, ends_at: p.ends_at } })
+      pollRes.data.forEach((p: any) => {
+        const opts = (p.options as any[]).map((o: any, i: number) => ({
+          ...o, votes: counts[p.post_id]?.[i] || 0,
+        }))
+        newPolls[p.post_id] = { options: opts, ends_at: p.ends_at }
+      })
       setPolls(prev => ({ ...prev, ...newPolls }))
     }
-    if (votesRes.data?.length) {
+    if (myVotesRes.data?.length) {
       const newVotes: Record<string, number> = {}
-      votesRes.data.forEach((v: any) => { newVotes[v.post_id] = v.option_index })
+      myVotesRes.data.forEach((v: any) => { newVotes[v.post_id] = v.option_index })
       setMyVotes(prev => ({ ...prev, ...newVotes }))
     }
   }
@@ -242,6 +261,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     if (prevVoteIdx === optionIndex) return
 
     setVotingId(postId)
+    // Optimistic local count: shift vote from prev option → new option
     const newOpts = currentPoll.options.map((o, i) => {
       let votes = o.votes || 0
       if (i === prevVoteIdx) votes = Math.max(0, votes - 1)
@@ -251,13 +271,13 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     setMyVotes(prev => ({ ...prev, [postId]: optionIndex }))
     setPolls(prev => ({ ...prev, [postId]: { ...currentPoll, options: newOpts } }))
 
-    await Promise.all([
-      supabase.from('poll_votes').upsert(
-        { post_id: postId, user_id: user.id, option_index: optionIndex },
-        { onConflict: 'post_id,user_id' }
-      ),
-      supabase.from('post_polls').update({ options: newOpts }).eq('post_id', postId),
-    ])
+    // Source of truth = poll_votes table only. Do NOT write counts to post_polls.
+    await supabase.from('poll_votes').upsert(
+      { post_id: postId, user_id: user.id, option_index: optionIndex },
+      { onConflict: 'post_id,user_id' }
+    )
+    // Realtime listener will refresh authoritative counts; refetch as fallback
+    fetchPollData([postId])
     setVotingId(null)
   }
 
@@ -286,6 +306,8 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
         if (alreadyExists) return withoutOptimistic
         return [hydrated, ...withoutOptimistic]
       })
+      // If new post is a poll, also fetch poll options/votes so it renders with the UI
+      if (hydrated.post_type === 'poll') fetchPollData([hydrated.id])
     }
   }
 

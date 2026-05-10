@@ -11,6 +11,9 @@ export type NotifType =
   | 'circle_join_request'
   | 'circle_join_accepted'
   | 'circle_join_rejected'
+  | 'poll_vote'
+  | 'mention'
+  | 'cafe_reservation'
 
 export interface AppNotification {
   id: string
@@ -62,6 +65,13 @@ function buildCopy(
     case 'circle_join_accepted': return { title: 'Welcome in!', body: `You were accepted into ${ctx.circleName ?? 'a circle'}` }
     case 'circle_join_rejected': return { title: 'Request declined', body: `Your request to join ${ctx.circleName ?? 'a circle'} was declined` }
     case 'message':              return { title: who, body: ctx.messagePreview ?? 'Sent you a message' }
+    case 'poll_vote':            return { title: who, body: 'voted on your poll' }
+    case 'mention':              return { title: who, body: 'mentioned you' }
+    case 'cafe_reservation': {
+      const cafeName = (row.data as any)?.cafe_name ?? 'your cafe'
+      const seats = (row.data as any)?.seats ?? 1
+      return { title: 'New reservation', body: `${who} booked ${seats} ${seats === 1 ? 'seat' : 'seats'} at ${cafeName}` }
+    }
     default:                     return { title: 'Notification', body: '' }
   }
 }

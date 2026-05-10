@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Certificate Pinning for CROSSOUL
+  Pins the Supabase domain to Amazon Root CA intermediates.
+  Amazon Root CA certificates rotate ~every 10 years.
+  If the app stops connecting after a Supabase infra change, update the pins here.
+
+  To regenerate pins:
+    openssl s_client -connect xdncdtyssgwyzrvqwzzg.supabase.co:443 -showcerts 2>/dev/null \
+      | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der \
+      | openssl dgst -sha256 -binary | base64
+-->
+<network-security-config>
+
+  <!-- Supabase project + PostgREST/Realtime/Storage -->
+  <domain-config cleartextTrafficPermitted="false">
+    <domain includeSubdomains="true">supabase.co</domain>
+    <pin-set expiration="2027-01-01">
+      <!-- Amazon Root CA 1 (RSA 2048) -->
+      <pin digest="SHA-256">++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI=</pin>
+      <!-- Amazon Root CA 2 (RSA 4096) -->
+      <pin digest="SHA-256">f0KW/FtqTjs108NpYj42SrGvOB2PpxIVM8nWxjPqJGE=</pin>
+      <!-- Amazon Root CA 3 (EC P-256) -->
+      <pin digest="SHA-256">NqvDJlas/GRcYbcWE8S/IceH9cq77kg0jVhZeAPXq8k=</pin>
+      <!-- Amazon Root CA 4 (EC P-384) -->
+      <pin digest="SHA-256">9+ze5/yJCbleBmBufyYNmCI2554I2bwFKoITix+eeew=</pin>
+    </pin-set>
+  </domain-config>
+
+  <!-- Firebase / FCM push notifications -->
+  <domain-config cleartextTrafficPermitted="false">
+    <domain includeSubdomains="true">fcm.googleapis.com</domain>
+    <domain includeSubdomains="true">firebase.googleapis.com</domain>
+    <pin-set expiration="2027-01-01">
+      <!-- Google Trust Services GTS Root R1 -->
+      <pin digest="SHA-256">hxqRlPTu1bMS/0DITB1SSu0vd4u/8l8TjPgfaAp63Gc=</pin>
+      <!-- Google Trust Services GTS Root R2 -->
+      <pin digest="SHA-256">5kJvNEMw0KjrCAu7eXY5HZdvyCS13BbA0VJG1RSP91w=</pin>
+    </pin-set>
+  </domain-config>
+
+  <!-- Sentry error reporting -->
+  <domain-config cleartextTrafficPermitted="false">
+    <domain includeSubdomains="true">sentry.io</domain>
+    <pin-set expiration="2027-01-01">
+      <!-- DigiCert Global Root G2 (Sentry uses DigiCert) -->
+      <pin digest="SHA-256">i7WTqTvh0OioIruIfFR4kMPnBqrS2rdiVPl/s2uC/CY=</pin>
+      <!-- DigiCert Global Root CA -->
+      <pin digest="SHA-256">r/mIkG3eEpVdm+u/ko/cwxzOMo1bk4TyHIlByibiA5E=</pin>
+    </pin-set>
+  </domain-config>
+
+  <!-- Development: allow all traffic on localhost/debug builds -->
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="user" />
+      <certificates src="system" />
+    </trust-anchors>
+  </debug-overrides>
+
+</network-security-config>

@@ -11,6 +11,7 @@
 import { supabase } from './supabase'
 import { firebaseConfig, VAPID_KEY, isFirebaseConfigured } from './firebase'
 import { appEvents } from '../events'
+import { track } from './analytics'
 
 type Platform = 'web' | 'android' | 'ios'
 
@@ -36,24 +37,65 @@ async function persistToken(userId: string, token: string, platform: Platform) {
   const cached = localStorage.getItem(STORAGE_KEY)
   if (cached === `${userId}:${token}`) return
 
+  // Upsert the new token first
   const { error } = await supabase
     .from('user_push_tokens')
     .upsert(
       { user_id: userId, token, platform, last_seen_at: new Date().toISOString() },
       { onConflict: 'token' },
     )
-  if (!error) localStorage.setItem(STORAGE_KEY, `${userId}:${token}`)
-  else console.warn('[push] failed to persist token:', error.message)
+  if (error) { console.warn('[push] failed to persist token:', error.message); return }
+
+  // Then drop any stale tokens for this same (user, platform). Prevents the
+  // "FCM rotated my token but old one still in DB" → duplicate push problem.
+  await supabase
+    .from('user_push_tokens')
+    .delete()
+    .eq('user_id', userId)
+    .eq('platform', platform)
+    .neq('token', token)
+
+  localStorage.setItem(STORAGE_KEY, `${userId}:${token}`)
 }
 
 // ── Navigation: stash + emit (App.tsx consumes both pre- and post-mount) ─────
 function navigateFromPush(data: Record<string, any>) {
+  // Guard: malformed payload
+  if (!data || typeof data !== 'object') return
+
+  const type = typeof data.type === 'string' ? data.type : ''
+  const conversationId = data.conversationId ? String(data.conversationId) : undefined
+
   let target: { view: string; conversationId?: string } | null = null
-  if (data.type === 'message' && data.conversationId) {
-    target = { view: 'chats', conversationId: String(data.conversationId) }
-  } else if (data.type === 'connection_request') {
-    target = { view: 'chats' }
+
+  switch (type) {
+    case 'message':
+      target = conversationId ? { view: 'chats', conversationId } : { view: 'chats' }
+      break
+    case 'connection_request':
+    case 'connection_accepted':
+      target = { view: 'chats' }
+      break
+    case 'post_like':
+    case 'comment_reply':
+    case 'comment_on_post':
+    case 'poll_vote':
+    case 'mention':
+      target = { view: 'global' }
+      break
+    case 'circle_join_request':
+    case 'circle_join_accepted':
+    case 'circle_join_rejected':
+      target = { view: 'circles' }
+      break
+    case 'cafe_reservation':
+      target = { view: 'business' }
+      break
+    default:
+      target = { view: 'notifications' }
+      break
   }
+
   if (!target) return
 
   // 1. Stash so cold-start mounts can pick it up before any listeners are attached
@@ -68,12 +110,19 @@ function navigateFromPush(data: Record<string, any>) {
   }
 }
 
+const VALID_VIEWS = new Set(['discovery','global','communal','profile','cafes','settings','business','chats','circles','notifications'])
+
 export function consumePendingPushNav(): { view: string; conversationId?: string } | null {
   try {
     const raw = localStorage.getItem(PENDING_NAV_KEY)
     if (!raw) return null
     localStorage.removeItem(PENDING_NAV_KEY)
-    return JSON.parse(raw)
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed.view !== 'string' || !VALID_VIEWS.has(parsed.view)) return null
+    return {
+      view: parsed.view,
+      conversationId: typeof parsed.conversationId === 'string' ? parsed.conversationId : undefined,
+    }
   } catch { return null }
 }
 
@@ -249,6 +298,7 @@ async function registerNative(userId: string) {
       }
 
       // Default tap → open conversation
+      track('notification_tapped', { type: data.type ?? 'unknown' })
       navigateFromPush(data)
     })
   } catch (e) {

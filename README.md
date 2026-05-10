@@ -69,7 +69,7 @@ Apply all migrations in order via the Supabase dashboard SQL editor, or using th
 supabase db push
 ```
 
-Migrations are in `supabase/migrations/`. Apply 001 through 018 in order.
+Migrations are in `supabase/migrations/`. Apply 001 through 031 in order.
 
 ### 4. Start dev server
 

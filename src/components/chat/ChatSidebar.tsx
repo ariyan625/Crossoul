@@ -5,14 +5,26 @@ import { MessageSquare, Search, Plus, RefreshCw, WifiOff, X, Users, Check } from
 import { useAuth } from '../../context/AuthContext'
 import { getCached, setCached } from '../../hooks/useCache'
 import { useToast } from '../shared/Toast'
+import { appEvents } from '../../events'
 
 interface Conversation {
   id: string; name: string | null; type: 'private' | 'group'
   last_message_at: string
   members: { user_id: string; users: { username: string; avatar_url?: string | null } }[]
+  lastMessage?: { content: string | null; media_type: string | null; sender_id: string } | null
+  unreadCount?: number
 }
 interface PendingRequest { id: string; requester_id: string; users: { username: string; avatar_url?: string | null } }
 interface Connection { id: string; username: string; avatar_url?: string | null }
+
+function getPreviewText(msg: { content: string | null; media_type: string | null; sender_id: string } | null | undefined, convType: string): string {
+  if (!msg) return convType === 'group' ? 'Group conversation' : 'No messages yet'
+  if (msg.media_type === 'image') return 'Photo'
+  if (msg.media_type === 'video') return 'Video'
+  if (msg.media_type === 'gif') return 'GIF'
+  if (msg.content) return msg.content.length > 50 ? msg.content.slice(0, 50) + '…' : msg.content
+  return 'Message'
+}
 
 const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; activeConversationId?: string; fullWidth?: boolean }> = ({ onSelectConversation, activeConversationId, fullWidth }) => {
   const { user } = useAuth()
@@ -29,29 +41,89 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
       fetchConversations(); fetchPendingRequests()
       const channel = supabase.channel('chat-updates')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => fetchConversations())
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => fetchConversations())
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversation_members' }, () => fetchConversations())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'connections' }, () => { fetchConversations(); fetchPendingRequests() })
         .subscribe()
-      return () => { supabase.removeChannel(channel) }
+      // Instant badge clear when ChatWindow marks a conv read
+      const offRead = appEvents.on('conv:read', (convId: string) => {
+        setConversations(prev => {
+          const updated = prev.map(c =>
+            c.id === convId ? { ...c, unreadCount: 0 } : c
+          )
+          setCached('conversations', updated)   // also write through to cache
+          return updated
+        })
+      })
+      return () => { supabase.removeChannel(channel); offRead() }
     }
   }, [user])
 
   const fetchConversations = async () => {
     if (!user) return
     setError(null)
+
     const { data, error: fetchErr } = await supabase
-      .from('conversations').select('*, members:conversation_members ( user_id, users:user_id ( username, avatar_url ) )')
+      .from('conversations')
+      .select('*, members:conversation_members ( user_id, users:user_id ( username, avatar_url ) )')
       .order('last_message_at', { ascending: false })
+
     if (fetchErr) {
       const cached = getCached<Conversation[]>('conversations')
-      if (cached) {
-        setConversations(cached)
-      } else {
-        setError(navigator.onLine ? 'Failed to load messages.' : 'You\'re offline.')
-      }
-    } else if (data) {
-      setConversations(data)
-      setCached('conversations', data)
+      if (cached) { setConversations(cached) }
+      else { setError(navigator.onLine ? 'Failed to load messages.' : 'You\'re offline.') }
+      setLoading(false)
+      return
     }
+    if (!data?.length) { setConversations([]); setLoading(false); return }
+
+    const convIds = data.map(c => c.id)
+
+    // Parallel: last messages + member read positions
+    const [msgsRes, memberRes] = await Promise.all([
+      supabase.from('messages')
+        .select('id, conversation_id, content, media_type, sender_id, created_at')
+        .in('conversation_id', convIds)
+        .order('created_at', { ascending: false })
+        .limit(convIds.length * 3), // fetch a few per conv, group client-side
+      supabase.from('conversation_members')
+        .select('conversation_id, last_read_at')
+        .eq('user_id', user.id)
+        .in('conversation_id', convIds),
+    ])
+
+    // Last message per conversation (msgs already sorted desc)
+    const lastMsgMap: Record<string, { content: string | null; media_type: string | null; sender_id: string }> = {}
+    for (const m of msgsRes.data ?? []) {
+      if (!lastMsgMap[m.conversation_id]) {
+        lastMsgMap[m.conversation_id] = { content: m.content, media_type: m.media_type, sender_id: m.sender_id }
+      }
+    }
+
+    // Last read per conversation
+    const lastReadMap: Record<string, string> = {}
+    for (const m of memberRes.data ?? []) {
+      lastReadMap[m.conversation_id] = m.last_read_at ?? '1970-01-01'
+    }
+
+    // Unread count per conversation
+    const unreadMap: Record<string, number> = {}
+    for (const m of msgsRes.data ?? []) {
+      if (m.sender_id === user.id) continue
+      const lastRead = lastReadMap[m.conversation_id] ?? '1970-01-01'
+      if (m.created_at > lastRead) {
+        unreadMap[m.conversation_id] = (unreadMap[m.conversation_id] ?? 0) + 1
+      }
+    }
+
+    const enriched: Conversation[] = data.map(c => ({
+      ...c,
+      lastMessage: lastMsgMap[c.id] ?? null,
+      unreadCount: unreadMap[c.id] ?? 0,
+    }))
+
+    setConversations(enriched)
+    setCached('conversations', enriched)
     setLoading(false)
   }
 
@@ -186,6 +258,10 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
             const isActive = activeConversationId === conv.id
             const initials = displayName ? displayName[0].toUpperCase() : '?'
 
+            const unread = conv.unreadCount ?? 0
+            const hasUnread = unread > 0 && !isActive
+            const preview = getPreviewText(conv.lastMessage, conv.type)
+
             return (
               <motion.div
                 key={conv.id}
@@ -201,29 +277,55 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
                 onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLDivElement).style.background = 'transparent' }}
               >
                 {/* Avatar */}
-                <div style={{
-                  width: 42, height: 42, borderRadius: 'var(--r-lg)', flexShrink: 0,
-                  background: 'var(--bg-3)', border: '1px solid var(--sep-2)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontWeight: '700', fontSize: '1rem', color: 'var(--text-1)',
-                  overflow: 'hidden',
-                }}>
-                  {avatarUrl
-                    ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    : initials
-                  }
+                <div style={{ position: 'relative', flexShrink: 0 }}>
+                  <div style={{
+                    width: 42, height: 42, borderRadius: 'var(--r-lg)',
+                    background: 'var(--bg-3)', border: '1px solid var(--sep-2)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontWeight: '700', fontSize: '1rem', color: 'var(--text-1)',
+                    overflow: 'hidden',
+                  }}>
+                    {avatarUrl
+                      ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      : initials
+                    }
+                  </div>
+                  {/* Unread badge */}
+                  {hasUnread && (
+                    <div style={{
+                      position: 'absolute', top: -4, right: -4,
+                      minWidth: 18, height: 18, borderRadius: 'var(--r-pill)',
+                      background: 'var(--accent)', color: 'var(--accent-fg)',
+                      fontSize: '0.65rem', fontWeight: '700',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      padding: '0 4px', border: '1.5px solid var(--bg)',
+                    }}>
+                      {unread > 9 ? '9+' : unread}
+                    </div>
+                  )}
                 </div>
+
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '0.2rem' }}>
-                    <p style={{ fontWeight: '600', fontSize: '0.9rem', color: 'var(--text-1)', letterSpacing: 'var(--tracking)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <p style={{
+                      fontWeight: hasUnread ? '700' : '600',
+                      fontSize: '0.9rem', color: 'var(--text-1)',
+                      letterSpacing: 'var(--tracking)',
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    }}>
                       {displayName}
                     </p>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-3)', flexShrink: 0, marginLeft: '0.5rem' }}>
+                    <span style={{ fontSize: '0.68rem', color: hasUnread ? 'var(--accent)' : 'var(--text-3)', flexShrink: 0, marginLeft: '0.5rem', fontWeight: hasUnread ? '600' : '400' }}>
                       {new Date(conv.last_message_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
-                  <p style={{ fontSize: '0.78rem', color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {conv.type === 'group' ? 'Group conversation' : 'Direct message'}
+                  <p style={{
+                    fontSize: '0.78rem',
+                    color: hasUnread ? 'var(--text-2)' : 'var(--text-3)',
+                    fontWeight: hasUnread ? '500' : '400',
+                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  }}>
+                    {preview}
                   </p>
                 </div>
               </motion.div>

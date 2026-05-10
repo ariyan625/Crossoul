@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import {
   Sun, Bell, ShieldCheck, Lock, Briefcase, Ticket, HelpCircle, LogOut,
   ChevronRight, User, Check, Moon, Compass, Trash2, Eye, EyeOff, Mail,
-  FileText, Scale, Download
+  FileText, Scale, Download, Smartphone
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
@@ -11,7 +11,7 @@ import { supabase } from '../lib/supabase'
 import PartnerOnboarding from '../components/business/PartnerOnboarding'
 import DigitalCard from '../components/layout/DigitalCard'
 
-type Pane = null | 'partner' | 'bridge' | 'password' | 'help' | 'privacy' | 'terms'
+type Pane = null | 'partner' | 'bridge' | 'password' | 'help' | 'privacy' | 'terms' | 'sessions' | '2fa'
 
 const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDiscovery?: () => void }> = ({ onNavigateToBusiness, onNavigateToDiscovery }) => {
   const { profile, user, refreshProfile } = useAuth()
@@ -177,6 +177,14 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
         </button>
       </div>
     </SlidePane>
+  )
+
+  if (pane === 'sessions') return (
+    <SessionsPane user={user} onBack={closePane} />
+  )
+
+  if (pane === '2fa') return (
+    <TwoFactorPane onBack={closePane} />
   )
 
   if (pane === 'help') return (
@@ -404,6 +412,8 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
       <SetGroup>
         <SetRow icon={<Compass size={14} strokeWidth={2} />} label="Discover Circles" chevron onClick={onNavigateToDiscovery} />
         <SetRow icon={<Lock size={14} strokeWidth={2} />} label="Password & Security" chevron onClick={() => setPane('password')} />
+        <SetRow icon={<Smartphone size={14} strokeWidth={2} />} label="Active Sessions" chevron onClick={() => setPane('sessions')} />
+        <SetRow icon={<ShieldCheck size={14} strokeWidth={2} />} label="Two-Factor Authentication" chevron onClick={() => setPane('2fa')} />
         <SetRow icon={<Briefcase size={14} strokeWidth={2} />} label="Partner Onboarding" chevron onClick={() => setPane('partner')} />
         <SetRow icon={<Ticket size={14} strokeWidth={2} />} label="My Bridge Cards" chevron onClick={() => setPane('bridge')} />
         <SetRow icon={<HelpCircle size={14} strokeWidth={2} />} label="Help Center" chevron onClick={() => setPane('help')} last />
@@ -545,6 +555,182 @@ const SetRow: React.FC<{
     {chevron && <ChevronRight size={14} strokeWidth={2} color="var(--text-3)" />}
   </div>
 )
+
+const TwoFactorPane: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const [status, setStatus] = useState<'loading' | 'disabled' | 'enrolling' | 'verifying' | 'enabled'>('loading')
+  const [factorId, setFactorId] = useState<string | null>(null)
+  const [qrCode, setQrCode] = useState<string | null>(null)
+  const [secret, setSecret] = useState<string | null>(null)
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [working, setWorking] = useState(false)
+
+  useEffect(() => {
+    supabase.auth.mfa.listFactors().then(({ data }) => {
+      const active = data?.totp?.find(f => f.status === 'verified')
+      if (active) { setFactorId(active.id); setStatus('enabled') }
+      else setStatus('disabled')
+    })
+  }, [])
+
+  const startEnroll = async () => {
+    setWorking(true); setError(null)
+    const { data, error: err } = await supabase.auth.mfa.enroll({ factorType: 'totp' })
+    if (err || !data) { setError(err?.message ?? 'Failed to start 2FA setup'); setWorking(false); return }
+    setFactorId(data.id)
+    setQrCode(data.totp.qr_code)
+    setSecret(data.totp.secret)
+    setStatus('verifying')
+    setWorking(false)
+  }
+
+  const verifyEnroll = async () => {
+    if (!factorId || code.length !== 6) return
+    setWorking(true); setError(null)
+    const { error: err } = await supabase.auth.mfa.challengeAndVerify({ factorId, code })
+    if (err) { setError('Invalid code. Try again.'); setWorking(false); return }
+    setStatus('enabled')
+    setWorking(false)
+  }
+
+  const disable2FA = async () => {
+    if (!factorId) return
+    setWorking(true); setError(null)
+    const { error: err } = await supabase.auth.mfa.unenroll({ factorId })
+    if (err) { setError(err.message); setWorking(false); return }
+    setFactorId(null); setStatus('disabled')
+    setWorking(false)
+  }
+
+  const rowSt: React.CSSProperties = { padding: '1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)' }
+  const btnSt = (danger?: boolean): React.CSSProperties => ({
+    padding: '0.875rem 1rem', width: '100%', borderRadius: 'var(--r-lg)',
+    background: 'none', border: `1px solid ${danger ? 'var(--red)' : 'var(--accent)'}`,
+    color: danger ? 'var(--red)' : 'var(--accent)',
+    cursor: working ? 'default' : 'pointer', opacity: working ? 0.5 : 1,
+    fontFamily: 'var(--font)', fontWeight: '600', fontSize: '0.875rem',
+    transition: 'opacity var(--t-fast)',
+  })
+
+  return (
+    <SlidePane title="Two-Factor Authentication" onBack={onBack}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+
+        {status === 'loading' && <p style={{ fontSize: '0.85rem', color: 'var(--text-3)', textAlign: 'center' }}>Loading…</p>}
+
+        {status === 'disabled' && <>
+          <div style={rowSt}>
+            <p style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-1)', marginBottom: '0.35rem' }}>2FA is off</p>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', lineHeight: 1.55, margin: 0 }}>
+              Add a second layer of security. When enabled, you'll need your authenticator app (Google Authenticator, Authy) every time you sign in.
+            </p>
+          </div>
+          <button style={btnSt()} disabled={working} onClick={startEnroll}>
+            {working ? 'Setting up…' : 'Enable 2FA'}
+          </button>
+        </>}
+
+        {status === 'verifying' && <>
+          <div style={rowSt}>
+            <p style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-1)', marginBottom: '0.75rem' }}>Scan with your authenticator app</p>
+            {qrCode && (
+              <div style={{ textAlign: 'center', marginBottom: '0.75rem' }}
+                dangerouslySetInnerHTML={{ __html: qrCode }} />
+            )}
+            <p style={{ fontSize: '0.72rem', color: 'var(--text-3)', textAlign: 'center', wordBreak: 'break-all', fontFamily: 'monospace' }}>
+              Manual key: {secret}
+            </p>
+          </div>
+          <input
+            type="text" inputMode="numeric" maxLength={6}
+            placeholder="Enter 6-digit code"
+            value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))}
+            style={{
+              width: '100%', padding: '0.75rem 1rem', borderRadius: 'var(--r-lg)',
+              border: '1px solid var(--sep-2)', background: 'var(--bg-3)',
+              color: 'var(--text-1)', fontSize: '1.25rem', textAlign: 'center',
+              letterSpacing: '0.35em', fontFamily: 'monospace', outline: 'none',
+            }}
+          />
+          <button style={btnSt()} disabled={working || code.length !== 6} onClick={verifyEnroll}>
+            {working ? 'Verifying…' : 'Verify & Enable'}
+          </button>
+        </>}
+
+        {status === 'enabled' && <>
+          <div style={rowSt}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-1)' }}>2FA is active</span>
+              <span style={{ fontSize: '0.72rem', padding: '0.2rem 0.5rem', background: 'var(--accent)', color: 'var(--accent-fg)', borderRadius: 'var(--r-pill)', fontWeight: '600' }}>Enabled</span>
+            </div>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', marginTop: '0.4rem', margin: 0, lineHeight: 1.55 }}>
+              Your account is protected with TOTP. You'll need your authenticator app at each sign-in.
+            </p>
+          </div>
+          <button style={btnSt(true)} disabled={working} onClick={disable2FA}>
+            {working ? 'Disabling…' : 'Disable 2FA'}
+          </button>
+        </>}
+
+        {error && <p style={{ fontSize: '0.82rem', color: 'var(--red)', textAlign: 'center', fontWeight: '500' }}>{error}</p>}
+      </div>
+    </SlidePane>
+  )
+}
+
+const SessionsPane: React.FC<{ user: any; onBack: () => void }> = ({ user, onBack }) => {
+  const [signingOut, setSigningOut] = useState(false)
+  const [done, setDone] = useState(false)
+  const signedInAt = user?.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString() : '—'
+
+  const handleSignOutAll = async () => {
+    setSigningOut(true)
+    await supabase.auth.signOut({ scope: 'global' })
+    setDone(true)
+    setSigningOut(false)
+  }
+
+  return (
+    <SlidePane title="Active Sessions" onBack={onBack}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ padding: '1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.25rem' }}>
+            <Smartphone size={14} strokeWidth={2} color="var(--accent)" />
+            <span style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-1)' }}>This Device</span>
+            <span style={{ marginLeft: 'auto', fontSize: '0.72rem', padding: '0.2rem 0.5rem', background: 'var(--accent)', color: 'var(--accent-fg)', borderRadius: 'var(--r-pill)', fontWeight: '600' }}>Active</span>
+          </div>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', margin: 0 }}>{user?.email}</p>
+          <p style={{ fontSize: '0.75rem', color: 'var(--text-3)', margin: 0 }}>Last sign-in: {signedInAt}</p>
+        </div>
+
+        <div style={{ padding: '0.875rem 1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)' }}>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-3)', margin: 0, lineHeight: 1.55 }}>
+            Signing out from all devices will invalidate every active session, including this one. Use this if you suspect your account was accessed without permission.
+          </p>
+        </div>
+
+        {done ? (
+          <p style={{ fontSize: '0.85rem', color: 'var(--green)', textAlign: 'center', fontWeight: '500' }}>Signed out from all devices.</p>
+        ) : (
+          <button
+            onClick={handleSignOutAll}
+            disabled={signingOut}
+            style={{
+              padding: '0.875rem 1rem', width: '100%',
+              background: 'none', border: '1px solid var(--red)',
+              borderRadius: 'var(--r-lg)', color: 'var(--red)',
+              cursor: signingOut ? 'default' : 'pointer',
+              fontFamily: 'var(--font)', fontWeight: '600', fontSize: '0.875rem',
+              opacity: signingOut ? 0.5 : 1, transition: 'opacity var(--t-fast)',
+            }}
+          >
+            {signingOut ? 'Signing out…' : 'Sign Out From All Devices'}
+          </button>
+        )}
+      </div>
+    </SlidePane>
+  )
+}
 
 const IOSToggle: React.FC<{ on: boolean; onChange: (v: boolean) => void }> = ({ on, onChange }) => (
   <button className="ios-toggle"

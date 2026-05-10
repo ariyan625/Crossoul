@@ -13,6 +13,7 @@ import { useToast } from '../shared/Toast';
 import { supabase } from '../../lib/supabase';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
 import { useNotifications } from '../../hooks/useNotifications';
+import { useUnreadChats } from '../../hooks/useUnreadChats';
 import { useTripleTap } from '../../hooks/useEasterEggs';
 
 interface KindredLayoutProps {
@@ -50,6 +51,33 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
     user?.id,
     (notif) => showToast(`${notif.title}: ${notif.body}`),
   );
+  const chatUnread = useUnreadChats(user?.id);
+
+  // In-app toast for incoming chat messages — fires globally, even on Messages list / other pages.
+  // Suppresses if user is already viewing the conversation that received the message.
+  useEffect(() => {
+    if (!user) return
+    const channel = supabase
+      .channel(`global-msg-toast-${user.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload: any) => {
+        const m = payload.new as any
+        if (m.sender_id === user.id) return
+        if ((window as any).__cxActiveConversationId === m.conversation_id) return
+        // Resolve sender username + check user is a member of this conversation
+        const [{ data: member }, { data: sender }] = await Promise.all([
+          supabase.from('conversation_members').select('user_id').eq('conversation_id', m.conversation_id).eq('user_id', user.id).maybeSingle(),
+          supabase.from('users').select('username').eq('id', m.sender_id).maybeSingle(),
+        ])
+        if (!member) return  // not in this conversation, ignore
+        const name = sender?.username ?? 'Someone'
+        const preview = m.media_type === 'image' ? 'Photo'
+          : m.media_type === 'video' ? 'Video'
+          : (m.content ?? '').slice(0, 60) || 'New message'
+        showToast(`${name}: ${preview}`)
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [user, showToast]);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -146,7 +174,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                 <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <SidebarItem icon={<Globe size={18} strokeWidth={2} />} label="Global Feed" active={activeView === 'global'} onClick={() => onViewChange('global')} />
                   <SidebarItem icon={<Coffee size={18} strokeWidth={2} />} label="Bridge Places" active={activeView === 'cafes'} onClick={() => onViewChange('cafes')} />
-                  <SidebarItem icon={<MessageSquare size={18} strokeWidth={2} />} label="Messages" active={activeView === 'chats'} onClick={() => onViewChange('chats')} badge={unreadCount} />
+                  <SidebarItem icon={<MessageSquare size={18} strokeWidth={2} />} label="Messages" active={activeView === 'chats'} onClick={() => onViewChange('chats')} badge={chatUnread} />
                   {profile?.role === 'partner' && (
                     <SidebarItem icon={<Briefcase size={18} strokeWidth={2} />} label="Business Suite" active={activeView === 'business'} onClick={() => onViewChange('business')} />
                   )}
@@ -425,7 +453,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
             style={{ position: 'relative' }}
           >
             <MessageSquare size={22} strokeWidth={activeView === 'chats' ? 2.5 : 1.75} />
-            {unreadCount > 0 && (
+            {chatUnread > 0 && (
               <span style={{
                 position: 'absolute', top: 2, right: '50%', transform: 'translateX(10px)',
                 minWidth: 16, height: 16, borderRadius: 'var(--r-pill)',
@@ -434,7 +462,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 padding: '0 3px', lineHeight: 1,
               }}>
-                {unreadCount > 99 ? '99+' : unreadCount}
+                {chatUnread > 9 ? '9+' : chatUnread}
               </span>
             )}
             <span className="bottom-tab-label">Chats</span>

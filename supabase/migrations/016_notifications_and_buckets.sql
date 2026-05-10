@@ -18,7 +18,11 @@
 -- 1. notifications table
 -- ================================================================
 CREATE TABLE IF NOT EXISTS public.notifications (
-  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id    /c/Users/adity/.claude/skills/gstack/qa/
+  
+  
+  
+            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipient_id    UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   actor_id        UUID REFERENCES public.users(id) ON DELETE SET NULL,
   type            TEXT NOT NULL CHECK (type IN (

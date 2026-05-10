@@ -116,32 +116,36 @@ const DigitalCard: React.FC = () => {
               )}
             </div>
 
-            {/* Code strip */}
+            {/* QR + Code strip */}
             <div style={{
               margin: '0 1.25rem 1.25rem',
               padding: '0.875rem 1rem',
               background: 'var(--bg-2)',
               borderRadius: 'var(--r-lg)',
               border: '1px dashed var(--sep)',
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem',
             }}>
-              <div>
+              <div style={{ flex: 1 }}>
                 <p style={{ fontSize: '0.62rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-3)', marginBottom: '0.2rem' }}>Code</p>
                 <p style={{ fontSize: '1rem', fontWeight: '700', letterSpacing: '0.06em', color: 'var(--text-1)', fontFamily: 'monospace' }}>{coupon.code}</p>
+                {!coupon.is_redeemed && (
+                  <p style={{ fontSize: '0.65rem', color: 'var(--text-3)', marginTop: '0.35rem', fontWeight: 500 }}>Show this QR to the cafe</p>
+                )}
+                {coupon.is_redeemed && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-3)', fontSize: '0.78rem', fontWeight: '600', marginTop: '0.35rem' }}>
+                    <CheckCircle2 size={14} strokeWidth={2} /> Redeemed
+                  </div>
+                )}
               </div>
-              {coupon.is_redeemed ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-3)', fontSize: '0.78rem', fontWeight: '600' }}>
-                  <CheckCircle2 size={14} strokeWidth={2} /> Redeemed
+              {!coupon.is_redeemed && (
+                <div style={{ background: '#fff', padding: 6, borderRadius: 8, flexShrink: 0 }}>
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=0&data=${encodeURIComponent(coupon.code)}`}
+                    alt="QR"
+                    width={84} height={84}
+                    style={{ display: 'block' }}
+                  />
                 </div>
-              ) : (
-                <span style={{
-                  fontSize: '0.68rem', fontWeight: '700', color: 'var(--text-1)',
-                  background: 'var(--accent-2)', border: '1px solid var(--sep)',
-                  padding: '0.25rem 0.625rem', borderRadius: 'var(--r-pill)',
-                  textTransform: 'uppercase', letterSpacing: '0.04em',
-                }}>
-                  Active
-                </span>
               )}
             </div>
           </motion.div>

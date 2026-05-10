@@ -8,6 +8,8 @@ import { compressImage } from '../../lib/imageCompression'
 import { messagePop } from '../../lib/motion'
 import ProgressiveImage from '../shared/ProgressiveImage'
 import { isEmojiOnly, getFirstEmoji, triggerEffect } from '../../hooks/useEmojiEffects'
+import { track } from '../../lib/analytics'
+import { appEvents } from '../../events'
 
 type MsgStatus = 'sending' | 'sent' | 'failed'
 
@@ -58,6 +60,15 @@ type ChatWallpaper = {
 }
 
 type StickerPack = { id: string; name: string; icon: string; stickers: string[] }
+
+type GiphyGif = {
+  id: string
+  title: string
+  images: {
+    fixed_height_small: { url: string; width: string; height: string }
+    original: { url: string }
+  }
+}
 
 const CHAT_THEMES: ChatTheme[] = [
   { id: 'blue', name: 'Classic', out: '#2563EB', accent: '#2563EB', preview: 'linear-gradient(135deg,#2563EB,#60A5FA)' },
@@ -288,6 +299,12 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const [seenByOther, setSeenByOther] = useState<Set<string>>(new Set())
   const [selectMode, setSelectMode] = useState(false)
   const [selectedMsgs, setSelectedMsgs] = useState<Set<string>>(new Set())
+  const [gifQuery, setGifQuery] = useState('')
+  const [gifResults, setGifResults] = useState<GiphyGif[]>([])
+  const [gifLoading, setGifLoading] = useState(false)
+  const [gifOffset, setGifOffset] = useState(0)
+  const [gifHasMore, setGifHasMore] = useState(true)
+  const gifContainerRef = useRef<HTMLDivElement>(null)
 
   const messagesRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -302,8 +319,32 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const pendingReactions = useRef<Set<string>>(new Set())
   const lastReactTime = useRef(0)
   const lastTap = useRef(0)
+  const isFirstLoad = useRef(true)
   const swipeTouchStart = useRef<{ id: string; x: number; y: number } | null>(null)
   const didSwipe = useRef(false)
+
+  const GIF_TAB = EMOJI_TABS.length + 1
+
+  const searchGifs = useCallback(async (q: string, offset = 0) => {
+    const key = import.meta.env.VITE_GIPHY_KEY
+    if (!key) return
+    setGifLoading(true)
+    try {
+      const LIMIT = 20
+      const base = q.trim()
+        ? `https://api.giphy.com/v1/gifs/search?api_key=${key}&q=${encodeURIComponent(q)}&rating=pg-13`
+        : `https://api.giphy.com/v1/gifs/trending?api_key=${key}&rating=pg-13`
+      const res = await fetch(`${base}&limit=${LIMIT}&offset=${offset}`)
+      const json = await res.json()
+      const incoming: GiphyGif[] = json.data ?? []
+      setGifResults(prev => offset === 0 ? incoming : [...prev, ...incoming])
+      setGifOffset(offset + LIMIT)
+      setGifHasMore(incoming.length === LIMIT)
+    } catch (e) { console.error('[gif]', e) } finally {
+      setGifLoading(false)
+    }
+  }, [])
+
   const activeTheme = CHAT_THEMES.find(t => t.id === chatPrefs.theme) ?? CHAT_THEMES[0]
   const wallpaperStyle = getWallpaperStyle(chatPrefs)
   const wallpaperEntry = CHAT_WALLPAPERS.find(w => w.id === chatPrefs.wallpaper) ?? CHAT_WALLPAPERS[0]
@@ -425,7 +466,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
     // Realtime: read receipts — track when the other person reads my messages
     const readsChannel = supabase
-      .channel(`reads:${conversationId}`)
+      .channel(`reads:${conversationId}:${user?.id}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reads' }, (payload: any) => {
         const { message_id, user_id } = payload.new
         if (user_id !== user?.id) {
@@ -485,12 +526,17 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   }, [conversationId])
 
   useEffect(() => {
-    if (isNearBottom()) scrollToBottom()
+    if (isFirstLoad.current && messages.length > 0) {
+      isFirstLoad.current = false
+      scrollToBottom(true)   // instant — no animated sweep on open
+    } else if (isNearBottom()) {
+      scrollToBottom()
+    }
   }, [messages])
 
   useEffect(() => {
     const update = () => {
-      requestAnimationFrame(scrollToBottom)
+      requestAnimationFrame(() => scrollToBottom())
     }
     window.visualViewport?.addEventListener('resize', update)
     window.visualViewport?.addEventListener('scroll', update)
@@ -503,8 +549,23 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   }, [])
 
   useEffect(() => {
-    requestAnimationFrame(scrollToBottom)
+    requestAnimationFrame(() => scrollToBottom())
   }, [showEmoji])
+
+  // Resume sync: when tab/app returns from background, force-refresh read state.
+  // Realtime usually auto-reconnects, but missed events between sleep and resume
+  // would otherwise leave stale ticks until next manual refetch.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || !user) return
+      console.log('[reads] resume — refetching reads')
+      const myMsgIds = messages.filter(m => m.sender_id === user.id).map(m => m.id)
+      if (myMsgIds.length) fetchExistingReads(myMsgIds)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, user])
 
   const fetchMessages = async () => {
     const { data, error } = await supabase
@@ -515,6 +576,15 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       setMessages(data)
       setCached(CACHE_KEY(conversationId), data)
       fetchReactions(data.map((m: Message) => m.id))
+      // Mark conversation read in sidebar (last_read_at)
+      if (user) {
+        supabase.from('conversation_members')
+          .update({ last_read_at: new Date().toISOString() })
+          .eq('conversation_id', conversationId)
+          .eq('user_id', user.id)
+          .then(() => {})
+        appEvents.emit('conv:read', conversationId)
+      }
       // Mark all messages from others as read, and load existing reads on my messages
       const myMsgIds = data.filter((m: Message) => m.sender_id === user?.id).map((m: Message) => m.id)
       const otherMsgIds = data.filter((m: Message) => m.sender_id !== user?.id).map((m: Message) => m.id)
@@ -570,8 +640,16 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         setCached(CACHE_KEY(conversationId), updated.filter(m => !m._status))
         return updated
       })
-      // If this is an incoming message, mark it as read immediately
-      if (data.sender_id !== user?.id) markMessagesRead([data.id])
+      // If this is an incoming message, mark it as read immediately + update sidebar badge
+      if (data.sender_id !== user?.id) {
+        markMessagesRead([data.id])
+        supabase.from('conversation_members')
+          .update({ last_read_at: new Date().toISOString() })
+          .eq('conversation_id', conversationId)
+          .eq('user_id', user!.id)
+          .then(() => {})
+        appEvents.emit('conv:read', conversationId)
+      }
     }
   }
 
@@ -734,8 +812,8 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       requestAnimationFrame(() => textareaRef.current?.focus())
     }
     setReplyTo(null)
-    requestAnimationFrame(scrollToBottom)
-    setTimeout(scrollToBottom, 50)
+    requestAnimationFrame(() => scrollToBottom())
+    setTimeout(() => scrollToBottom(), 50)
 
     const replyPrefix = pendingReply
       ? `[↩${pendingReply.id}:${(pendingReply.media_url ? '📎 Media' : pendingReply.content ?? '').slice(0, 60)}]\n`
@@ -773,7 +851,11 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       setMessages(prev => prev.map(m => m.id === tempId ? { ...m, _status: 'failed' } : m))
     } else {
       if (inserted?.id) seenIds.current.add(inserted.id)
-      setMessages(prev => prev.map(m => m.id === tempId ? { ...m, _status: 'sent' } : m))
+      // Swap temp id → real DB id so seen-tick lookups match (seenByOther uses real UUIDs)
+      setMessages(prev => prev.map(m =>
+        m.id === tempId ? { ...m, id: inserted?.id ?? m.id, _status: 'sent' } : m
+      ))
+      track('message_sent', { has_media: !!mediaInfo })
     }
   }
 
@@ -900,8 +982,8 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
     return el.scrollHeight - el.scrollTop - el.clientHeight < 100
   }
 
-  const scrollToBottom = () => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  const scrollToBottom = (instant?: boolean) => {
+    bottomRef.current?.scrollIntoView({ behavior: instant ? 'instant' as ScrollBehavior : 'smooth', block: 'end' })
   }
 
   const insertEmoji = (emoji: string) => {
@@ -1793,7 +1875,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         {showEmoji && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 260, opacity: 1 }}
+            animate={{ height: emojiTab === GIF_TAB ? 320 : 260, opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
             style={{
@@ -1818,13 +1900,100 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 borderBottom: emojiTab === EMOJI_TABS.length ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
                 transition: 'border-color 0.15s',
               }}>🎴</button>
+              {/* GIF tab */}
+              <button onClick={() => { setEmojiTab(GIF_TAB); if (gifResults.length === 0) { setGifOffset(0); searchGifs('', 0) } }} style={{
+                flex: 1, padding: '0.5rem 0.25rem', fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.04em',
+                background: 'none', border: 'none', cursor: 'pointer',
+                color: emojiTab === GIF_TAB ? 'var(--chat-out, #2563EB)' : 'var(--text-2)',
+                borderBottom: emojiTab === GIF_TAB ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
+                transition: 'border-color 0.15s, color 0.15s', fontFamily: 'var(--font)',
+              }}>GIF</button>
               <button onClick={() => { setShowEmoji(false); textareaRef.current?.focus() }} style={{
                 padding: '0 0.75rem', background: 'none', border: 'none',
                 cursor: 'pointer', color: 'var(--text-3)', display: 'flex', alignItems: 'center',
               }}><X size={16} /></button>
             </div>
 
-            {emojiTab === EMOJI_TABS.length ? (
+            {emojiTab === GIF_TAB ? (
+              /* ── GIF Picker ── */
+              <div style={{ height: 320, display: 'flex', flexDirection: 'column' }}>
+                {/* Search bar */}
+                <div style={{ padding: '0.4rem 0.5rem', flexShrink: 0 }}>
+                  <input
+                    placeholder="Search GIFs…"
+                    value={gifQuery}
+                    onChange={e => {
+                      setGifQuery(e.target.value)
+                      const q = e.target.value
+                      clearTimeout((window as any).__gifSearchTimer)
+                      ;(window as any).__gifSearchTimer = setTimeout(() => { setGifOffset(0); searchGifs(q, 0) }, 400)
+                    }}
+                    style={{
+                      width: '100%', padding: '0.4rem 0.875rem', borderRadius: 999,
+                      border: '1px solid var(--sep-2)', background: 'var(--bg-3)',
+                      color: 'var(--text-1)', fontSize: '0.875rem', outline: 'none',
+                      fontFamily: 'var(--font)', boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+                {!import.meta.env.VITE_GIPHY_KEY ? (
+                  <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '0.35rem' }}>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--text-3)', fontFamily: 'var(--font)' }}>Add VITE_GIPHY_KEY to .env.local</span>
+                  </div>
+                ) : gifLoading && gifResults.length === 0 ? (
+                  <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div className="loading-spinner" style={{ width: 24, height: 24, borderWidth: 3 }} />
+                  </div>
+                ) : (
+                  /* Manual 2-col masonry, infinite scroll */
+                  <div
+                    ref={gifContainerRef}
+                    onScroll={e => {
+                      const el = e.currentTarget
+                      if (!gifLoading && gifHasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 120) {
+                        searchGifs(gifQuery, gifOffset)
+                      }
+                    }}
+                    style={{ display: 'flex', gap: 4, padding: '0 4px 4px', overflowY: 'auto', flex: 1, WebkitOverflowScrolling: 'touch', alignItems: 'flex-start' }}
+                  >
+                    {/* Manual 2-column masonry — alternate items left/right by index.
+                        Avoids CSS `columns` overflowing horizontally when items are tall. */}
+                    {[0, 1].map(col => (
+                      <div key={col} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                        {gifResults.filter((_, i) => i % 2 === col).map(gif => (
+                          <button
+                            key={gif.id}
+                            onClick={() => { setShowEmoji(false); doSend({ url: gif.images.original.url, type: 'image' }) }}
+                            style={{
+                              display: 'block', width: '100%', padding: 0, border: 'none',
+                              background: 'none', cursor: 'pointer', borderRadius: 6, overflow: 'hidden',
+                            }}
+                          >
+                            <img
+                              src={gif.images.fixed_height_small.url}
+                              alt={gif.title}
+                              style={{ width: '100%', height: 'auto', display: 'block', borderRadius: 6 }}
+                              loading="lazy"
+                              onError={e => { (e.currentTarget.closest('button') as HTMLElement | null)?.style.setProperty('display', 'none') }}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                    {gifResults.length === 0 && !gifLoading && (
+                      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', height: 100 }}>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-3)', fontFamily: 'var(--font)' }}>No GIFs found</span>
+                      </div>
+                    )}
+                    {gifLoading && gifResults.length > 0 && (
+                      <div style={{ width: '100%', display: 'flex', justifyContent: 'center', padding: '0.5rem', flexBasis: '100%' }}>
+                        <div className="loading-spinner" style={{ width: 20, height: 20, borderWidth: 2 }} />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : emojiTab === EMOJI_TABS.length ? (
               /* ── Sticker Packs ── */
               <div style={{ height: 218, display: 'flex', flexDirection: 'column' }}>
                 {/* Pack selector */}
@@ -2263,7 +2432,7 @@ const ResonanceIndicator: React.FC<{ sending: boolean; seen: boolean }> = ({ sen
     fill="none" xmlns="http://www.w3.org/2000/svg"
     style={{ flexShrink: 0, display: 'block' }}
   >
-    {/* First ring — always visible */}
+    {/* First ring */}
     <circle
       cx="5" cy="5" r="4"
       stroke={sending ? 'rgba(255,255,255,0.4)' : seen ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.75)'}
@@ -2271,7 +2440,7 @@ const ResonanceIndicator: React.FC<{ sending: boolean; seen: boolean }> = ({ sen
       fill={seen ? 'rgba(255,255,255,0.2)' : 'none'}
       style={{ transition: 'stroke 0.3s ease, fill 0.3s ease' }}
     />
-    {/* Second ring — only fully visible when seen */}
+    {/* Second ring — fully visible only when seen */}
     <circle
       cx="13" cy="5" r="4"
       stroke={seen ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.2)'}
@@ -2279,7 +2448,7 @@ const ResonanceIndicator: React.FC<{ sending: boolean; seen: boolean }> = ({ sen
       fill={seen ? 'rgba(255,255,255,0.2)' : 'none'}
       style={{ transition: 'stroke 0.3s ease, fill 0.3s ease' }}
     />
-    {/* Overlap fill when seen — the "resonance" moment */}
+    {/* Resonance overlap */}
     {seen && (
       <ellipse cx="9" cy="5" rx="1.5" ry="3.2"
         fill="rgba(255,255,255,0.55)"
