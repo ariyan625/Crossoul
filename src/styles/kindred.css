@@ -1,3 +1,6 @@
+/* Display font for stamps + headlines (free, ~6kb subset) */
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');
+
 /* ================================================================
    CROSSOULS — Apple System Design Tokens
    Pure Black Dark Mode · System White Light Mode · SF Pro
@@ -397,7 +400,6 @@ button, a {
 .reaction-picker {
   position: absolute;
   bottom: 100%;
-  left: 50%;
   margin-bottom: 8px;
   z-index: 50;
   background: var(--glass-modal);
@@ -408,9 +410,17 @@ button, a {
   padding: 5px 8px;
   display: flex;
   gap: 2px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
   box-shadow: 0 8px 28px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.12);
   white-space: nowrap;
   transform-origin: bottom center;
+  scrollbar-width: none;
+}
+.reaction-picker::-webkit-scrollbar {
+  display: none;
 }
 .reaction-picker-btn {
   background: none;
@@ -423,6 +433,11 @@ button, a {
   transition: transform 0.12s, background 0.1s;
   font-family: var(--emoji-font);
   font-variant-emoji: emoji;
+  min-width: 34px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .reaction-picker-btn:active,
 .reaction-picker-btn.reacted {
@@ -441,6 +456,47 @@ button, a {
   100% { transform: translateY(-95vh) translateX(var(--sway, 0px))               scale(0.4) rotate(-8deg);  opacity: 0; }
 }
 
+@keyframes emojiLoveFloat {
+  0%   { transform: translateY(0) translateX(0) scale(0.25) rotate(-12deg); opacity: 0; }
+  12%  { opacity: 1; }
+  45%  { transform: translateY(-42vh) translateX(calc(var(--sway, 0px) * 0.35)) scale(1.12) rotate(var(--spin, 12deg)); }
+  100% { transform: translateY(-98vh) translateX(var(--sway, 0px)) scale(0.46) rotate(calc(var(--spin, 12deg) * -1)); opacity: 0; }
+}
+
+@keyframes emojiComedyPop {
+  0%   { transform: translate(-50%, 20px) scale(0.2) rotate(-18deg); opacity: 0; }
+  18%  { transform: translate(calc(-50% + var(--sway, 0px) * 0.2), -16px) scale(1.26) rotate(var(--spin, 18deg)); opacity: 1; }
+  55%  { transform: translate(calc(-50% + var(--sway, 0px) * 0.55), -22vh) scale(0.98) rotate(calc(var(--spin, 18deg) * -0.5)); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--sway, 0px)), -62vh) scale(0.35) rotate(var(--spin, 18deg)); opacity: 0; }
+}
+
+@keyframes emojiAngryBurst {
+  0%   { transform: translate(-50%, -50%) scale(0.3) rotate(0); opacity: 0; }
+  16%  { transform: translate(-50%, -50%) scale(1.35) rotate(var(--spin, 20deg)); opacity: 1; filter: saturate(1.5); }
+  100% { transform: translate(calc(-50% + var(--sway, 0px)), -34vh) scale(0.25) rotate(calc(var(--spin, 20deg) * 2)); opacity: 0; filter: saturate(1.2); }
+}
+
+@keyframes emojiSadRain {
+  0%   { transform: translateY(-8vh) translateX(0) scale(0.4); opacity: 0; }
+  15%  { opacity: 0.95; }
+  78%  { opacity: 0.95; }
+  100% { transform: translateY(108vh) translateX(var(--sway, 0px)) scale(0.82); opacity: 0; }
+}
+
+@keyframes emojiFireRise {
+  0%   { transform: translateY(0) translateX(0) scale(0.45) rotate(-8deg); opacity: 0; filter: saturate(1.3); }
+  12%  { opacity: 1; }
+  55%  { transform: translateY(-48vh) translateX(calc(var(--sway, 0px) * 0.5)) scale(1.05) rotate(var(--spin, 10deg)); opacity: 1; }
+  100% { transform: translateY(-92vh) translateX(var(--sway, 0px)) scale(0.35) rotate(calc(var(--spin, 10deg) * -1)); opacity: 0; filter: saturate(1.6); }
+}
+
+@keyframes emojiConfetti {
+  0%   { transform: translateY(0) translateX(0) scale(0.3) rotate(0); opacity: 0; }
+  10%  { opacity: 1; }
+  50%  { transform: translateY(-48vh) translateX(calc(var(--sway, 0px) * 0.45)) scale(1.05) rotate(var(--spin, 30deg)); }
+  100% { transform: translateY(-104vh) translateX(var(--sway, 0px)) scale(0.28) rotate(calc(var(--spin, 30deg) * 3)); opacity: 0; }
+}
+
 /* animate-spin utility (no Tailwind needed) */
 .animate-spin {
   animation: spin 0.7s linear infinite;
@@ -451,6 +507,32 @@ button, a {
   font-variant-emoji: emoji;
   text-rendering: optimizeLegibility;
   line-height: 1;
+}
+
+.telegram-emoji {
+  display: inline-block;
+  flex: 0 0 auto;
+  margin: -0.12em 0.02em 0;
+  object-fit: contain;
+  vertical-align: -0.22em;
+  user-select: none;
+  pointer-events: none;
+}
+
+.telegram-emoji-btn {
+  filter: saturate(1.04);
+  transition: transform 160ms var(--ease-out), filter 160ms var(--ease-out);
+}
+
+button:hover .telegram-emoji-btn,
+button:focus-visible .telegram-emoji-btn {
+  filter: saturate(1.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .telegram-emoji-btn {
+    transition: none;
+  }
 }
 
 /* ── Bottom tab bar (mobile navigation) — Liquid Glass ── */
@@ -758,3 +840,26 @@ body.keyboard-open .mobile-content-pad {
     transform: none;
   }
 }
+
+
+/* Stamp holographic shimmer sweep */
+@keyframes stampShimmer {
+  0%   { transform: translateX(-100%) skewX(-18deg); opacity: 0; }
+  35%  { opacity: 0.6; }
+  100% { transform: translateX(220%) skewX(-18deg); opacity: 0; }
+}
+.stamp-shimmer {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  border-radius: inherit;
+}
+.stamp-shimmer::before {
+  content: '';
+  position: absolute; top: -20%; left: 0; width: 35%; height: 140%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+  animation: stampShimmer 3.6s ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stamp-shimmer::before { animation: none; opacity: 0; }
+}
+

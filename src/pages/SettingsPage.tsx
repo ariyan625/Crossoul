@@ -3,15 +3,49 @@ import { motion } from 'framer-motion'
 import {
   Sun, Bell, ShieldCheck, Lock, Briefcase, Ticket, HelpCircle, LogOut,
   ChevronRight, User, Check, Moon, Compass, Trash2, Eye, EyeOff, Mail,
-  FileText, Scale, Download, Smartphone
+  FileText, Scale, Download, Smartphone, MessageSquare, Smile
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import { supabase } from '../lib/supabase'
 import PartnerOnboarding from '../components/business/PartnerOnboarding'
 import DigitalCard from '../components/layout/DigitalCard'
+import { DEFAULT_GLOBAL_CHAT_PREFS, getGlobalChatPrefs, setGlobalChatPrefs, type EmojiPackId, type GlobalChatPrefs } from '../lib/chatPreferences'
+import { emojiToPackAssetUrl, TelegramEmoji } from '../components/emoji/TelegramEmoji'
 
-type Pane = null | 'partner' | 'bridge' | 'password' | 'help' | 'privacy' | 'terms' | 'sessions' | '2fa'
+declare global {
+  interface Window {
+    __cxBackInterceptor?: (() => void) | null
+  }
+}
+
+type Pane = null | 'partner' | 'bridge' | 'password' | 'help' | 'privacy' | 'terms' | 'sessions' | '2fa' | 'chat'
+
+const CHAT_THEMES = [
+  { id: 'blue', name: 'Classic', out: '#2563EB', preview: 'linear-gradient(135deg,#2563EB,#60A5FA)' },
+  { id: 'ig', name: 'Instagram', out: '#D946EF', preview: 'linear-gradient(135deg,#833AB4,#FD1D1D,#FCB045)' },
+  { id: 'violet', name: 'Violet', out: '#7C3AED', preview: 'linear-gradient(135deg,#7C3AED,#EC4899)' },
+  { id: 'mint', name: 'Mint', out: '#059669', preview: 'linear-gradient(135deg,#059669,#67E8F9)' },
+  { id: 'mono', name: 'Mono', out: '#111827', preview: 'linear-gradient(135deg,#111827,#6B7280)' },
+]
+
+const INCOMING_COLORS = [
+  { id: '', bg: 'var(--bg-2)', fg: 'var(--text-1)', preview: 'var(--bg-2)' },
+  { id: 'slate', bg: '#2A2D3E', fg: '#EBEBF5', preview: '#2A2D3E' },
+  { id: 'navy', bg: '#1E3A5F', fg: '#FFFFFF', preview: '#1E3A5F' },
+  { id: 'forest', bg: '#1B3A2D', fg: '#CCFFD8', preview: '#1B3A2D' },
+  { id: 'sand', bg: '#EDE0C4', fg: '#2C1A0E', preview: '#EDE0C4' },
+  { id: 'blush', bg: '#F9D7E2', fg: '#3D1020', preview: '#F9D7E2' },
+]
+
+const GRADIENT_ENDS = ['', '#818CF8', '#38BDF8', '#34D399', '#F472B6', '#FB923C', '#FACC15']
+const SKIN_TONE_MODS = ['', '🏻', '🏼', '🏽', '🏾', '🏿']
+const EMOJI_PACKS: { id: EmojiPackId; name: string; note: string }[] = [
+  { id: 'native', name: 'Default', note: 'Use device emojis' },
+  { id: 'noto', name: 'Noto', note: 'Modern Google style' },
+  { id: 'twemoji', name: 'Twemoji', note: 'Clean classic style' },
+  { id: 'openmoji', name: 'OpenMoji', note: 'Bold open-source style' },
+]
 
 const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDiscovery?: () => void }> = ({ onNavigateToBusiness, onNavigateToDiscovery }) => {
   const { profile, user, refreshProfile } = useAuth()
@@ -32,6 +66,11 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
   const [showPw, setShowPw] = useState(false)
   const [pwSaving, setPwSaving] = useState(false)
   const [pwMsg, setPwMsg] = useState<{ text: string; ok: boolean } | null>(null)
+  const [chatPrefs, setChatPrefs] = useState<GlobalChatPrefs>(() => getGlobalChatPrefs())
+
+  const updateChatPrefs = (next: Partial<GlobalChatPrefs>) => {
+    setChatPrefs(setGlobalChatPrefs(next))
+  }
 
   const handleDeleteAccount = async () => {
     if (!user) return
@@ -185,6 +224,10 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
 
   if (pane === '2fa') return (
     <TwoFactorPane onBack={closePane} />
+  )
+
+  if (pane === 'chat') return (
+    <ChatAppearancePane prefs={chatPrefs} onChange={updateChatPrefs} onBack={closePane} />
   )
 
   if (pane === 'help') return (
@@ -403,6 +446,9 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
           } />
         <SetRow icon={<Bell size={14} strokeWidth={2} />} label="Notifications"
           right={<IOSToggle on={notifs} onChange={setNotifs} />} />
+        <SetRow icon={<MessageSquare size={14} strokeWidth={2} />} label="Chat Appearance"
+          value={EMOJI_PACKS.find(p => p.id === chatPrefs.emojiPack)?.name}
+          chevron onClick={() => setPane('chat')} />
         <SetRow icon={<ShieldCheck size={14} strokeWidth={2} />} label="Default to Anonymous"
           right={<IOSToggle on={anonDefault} onChange={setAnonDefault} />} last />
       </SetGroup>
@@ -741,5 +787,120 @@ const IOSToggle: React.FC<{ on: boolean; onChange: (v: boolean) => void }> = ({ 
     <div className="ios-toggle-knob" style={{ left: on ? 20 : 2 }} />
   </button>
 )
+
+const PackEmoji: React.FC<{ emoji: string; pack: EmojiPackId; size?: number }> = ({ emoji, pack, size = 24 }) => {
+  const src = emojiToPackAssetUrl(emoji, pack)
+  if (!src) return <span className="native-emoji" style={{ fontSize: size, lineHeight: 1 }}>{emoji}</span>
+  return <img src={src} alt={emoji} draggable={false} style={{ width: size, height: size, display: 'inline-block', objectFit: 'contain' }} />
+}
+
+const ChatAppearancePane: React.FC<{
+  prefs: GlobalChatPrefs
+  onChange: (next: Partial<GlobalChatPrefs>) => void
+  onBack: () => void
+}> = ({ prefs, onChange, onBack }) => {
+  const theme = CHAT_THEMES.find(t => t.id === prefs.theme) ?? CHAT_THEMES[0]
+  const incoming = INCOMING_COLORS.find(c => c.id === prefs.inColor) ?? INCOMING_COLORS[0]
+  const outBg = prefs.outGradientEnd ? `linear-gradient(135deg, ${theme.out}, ${prefs.outGradientEnd})` : theme.out
+  const tint = prefs.tintOpacity > 0
+    ? prefs.tintMode === 'dark'
+      ? `rgba(0,0,0,${(prefs.tintOpacity / 100).toFixed(2)})`
+      : `rgba(255,255,255,${(prefs.tintOpacity / 100).toFixed(2)})`
+    : 'transparent'
+
+  return (
+    <SlidePane title="Chat Appearance" onBack={onBack}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ position: 'relative', overflow: 'hidden', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)', background: 'linear-gradient(135deg, var(--bg-1), var(--bg-3))', minHeight: 146 }}>
+          <div style={{ position: 'absolute', inset: 0, background: tint }} />
+          <div style={{ position: 'relative', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+            <div style={{ alignSelf: 'flex-start', background: incoming.bg, color: incoming.fg, borderRadius: prefs.bubbleShape === 'sharp' ? 8 : prefs.bubbleShape === 'pill' ? 999 : '16px 16px 16px 4px', padding: '0.5rem 0.75rem', fontSize: prefs.fontSize === 'xl' ? '1.05rem' : prefs.fontSize === 'lg' ? '0.98rem' : prefs.fontSize === 'sm' ? '0.78rem' : '0.88rem' }}>
+              Hey <TelegramEmoji emoji="👋" size={18} /> how's chat looking?
+            </div>
+            <div style={{ alignSelf: 'flex-end', background: outBg, color: '#fff', borderRadius: prefs.bubbleShape === 'sharp' ? 8 : prefs.bubbleShape === 'pill' ? 999 : '16px 16px 4px 16px', padding: '0.5rem 0.75rem', fontSize: prefs.fontSize === 'xl' ? '1.05rem' : prefs.fontSize === 'lg' ? '0.98rem' : prefs.fontSize === 'sm' ? '0.78rem' : '0.88rem' }}>
+              Modern enough <TelegramEmoji emoji="😂" size={18} />
+            </div>
+          </div>
+        </div>
+
+        <SectionLabel>Emoji Pack</SectionLabel>
+        <SetGroup>
+          {EMOJI_PACKS.map((pack, idx) => (
+            <SetRow
+              key={pack.id}
+              icon={<Smile size={14} />}
+              label={pack.name}
+              value={pack.note}
+              last={idx === EMOJI_PACKS.length - 1}
+              onClick={() => onChange({ emojiPack: pack.id })}
+              right={
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {['😂', '❤️', '😡'].map(e => <PackEmoji key={e} emoji={e} pack={pack.id} size={20} />)}
+                  {prefs.emojiPack === pack.id && <Check size={14} color="var(--green)" />}
+                </div>
+              }
+            />
+          ))}
+        </SetGroup>
+
+        <SectionLabel>Theme</SectionLabel>
+        <SetGroup>
+          <div style={{ padding: '0.9rem', display: 'flex', gap: '0.65rem', overflowX: 'auto' }}>
+            {CHAT_THEMES.map(t => (
+              <button key={t.id} onClick={() => onChange({ theme: t.id })} style={{ width: 46, height: 46, borderRadius: '50%', border: prefs.theme === t.id ? '3px solid var(--text-1)' : '2px solid var(--sep-2)', background: t.preview, cursor: 'pointer', flexShrink: 0 }} aria-label={t.name} />
+            ))}
+          </div>
+        </SetGroup>
+
+        <SectionLabel>Bubbles</SectionLabel>
+        <SetGroup>
+          <div style={{ padding: '0.9rem', display: 'grid', gap: '0.8rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.45rem' }}>
+              {(['round', 'sharp', 'pill', 'tail'] as const).map(shape => (
+                <button key={shape} onClick={() => onChange({ bubbleShape: shape })} style={{ height: 42, borderRadius: 10, border: prefs.bubbleShape === shape ? '1px solid var(--accent)' : '1px solid var(--sep-2)', background: prefs.bubbleShape === shape ? 'var(--accent-2)' : 'var(--bg-3)', color: 'var(--text-1)', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', textTransform: 'capitalize' }}>{shape}</button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {INCOMING_COLORS.map(c => <button key={c.id || 'default'} onClick={() => onChange({ inColor: c.id })} style={{ width: 32, height: 32, borderRadius: '50%', border: prefs.inColor === c.id ? '3px solid var(--text-1)' : '2px solid var(--sep-2)', background: c.preview, cursor: 'pointer' }} aria-label={c.id || 'Default'} />)}
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {GRADIENT_ENDS.map(g => <button key={g || 'solid'} onClick={() => onChange({ outGradientEnd: g })} style={{ width: 32, height: 32, borderRadius: '50%', border: prefs.outGradientEnd === g ? '3px solid var(--text-1)' : '2px solid var(--sep-2)', background: g ? `linear-gradient(135deg, ${theme.out}, ${g})` : theme.out, cursor: 'pointer' }} aria-label={g || 'Solid'} />)}
+            </div>
+          </div>
+        </SetGroup>
+
+        <SectionLabel>Reading</SectionLabel>
+        <SetGroup>
+          <div style={{ padding: '0.9rem', display: 'grid', gap: '0.7rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.45rem' }}>
+              {(['sm', 'md', 'lg', 'xl'] as const).map(size => <button key={size} onClick={() => onChange({ fontSize: size })} style={{ height: 38, borderRadius: 10, border: prefs.fontSize === size ? '1px solid var(--accent)' : '1px solid var(--sep-2)', background: prefs.fontSize === size ? 'var(--accent-2)' : 'var(--bg-3)', color: 'var(--text-1)', cursor: 'pointer', fontWeight: 800 }}>{size.toUpperCase()}</button>)}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.45rem' }}>
+              {(['always', 'tap', 'hide'] as const).map(mode => <button key={mode} onClick={() => onChange({ timestampMode: mode })} style={{ height: 38, borderRadius: 10, border: prefs.timestampMode === mode ? '1px solid var(--accent)' : '1px solid var(--sep-2)', background: prefs.timestampMode === mode ? 'var(--accent-2)' : 'var(--bg-3)', color: 'var(--text-1)', cursor: 'pointer', fontWeight: 700, textTransform: 'capitalize' }}>{mode}</button>)}
+            </div>
+          </div>
+        </SetGroup>
+
+        <SectionLabel>Effects</SectionLabel>
+        <SetGroup>
+          <div style={{ padding: '0.9rem', display: 'grid', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              {SKIN_TONE_MODS.map(tone => (
+                <button key={tone || 'default'} onClick={() => onChange({ reactionSkinTone: tone })} style={{ width: 34, height: 34, borderRadius: '50%', border: prefs.reactionSkinTone === tone ? '3px solid var(--text-1)' : '2px solid var(--sep-2)', background: tone ? 'var(--bg-3)' : 'linear-gradient(135deg,#FFDBB4,#C68642,#4A2912)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }} aria-label="Reaction skin tone">
+                  {tone && <TelegramEmoji emoji={`👍${tone}`} size={21} />}
+                </button>
+              ))}
+            </div>
+            <SetRow icon={<User size={14} />} label="Alias vibe color" right={<IOSToggle on={prefs.vibeMode} onChange={v => onChange({ vibeMode: v })} />} last />
+          </div>
+        </SetGroup>
+
+        <button onClick={() => onChange(DEFAULT_GLOBAL_CHAT_PREFS)} style={{ padding: '0.75rem 1rem', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', background: 'transparent', color: 'var(--text-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>
+          Reset chat appearance
+        </button>
+      </div>
+    </SlidePane>
+  )
+}
 
 export default SettingsPage

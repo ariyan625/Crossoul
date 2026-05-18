@@ -22,7 +22,15 @@ function getPreviewText(msg: { content: string | null; media_type: string | null
   if (msg.media_type === 'image') return 'Photo'
   if (msg.media_type === 'video') return 'Video'
   if (msg.media_type === 'gif') return 'GIF'
-  if (msg.content) return msg.content.length > 50 ? msg.content.slice(0, 50) + '…' : msg.content
+  if (msg.content) {
+    // Soul Stamp preview
+    const stampMatch = msg.content.match(/^\[STAMP:([\w-]+)\]/)
+    if (stampMatch) {
+      const label = stampMatch[1].replace(/-/g, ' ')
+      return `Stamp · ${label.charAt(0).toUpperCase()}${label.slice(1)}`
+    }
+    return msg.content.length > 50 ? msg.content.slice(0, 50) + '…' : msg.content
+  }
   return 'Message'
 }
 

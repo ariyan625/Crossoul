@@ -1,0 +1,402 @@
+import React, { useState, useEffect, useMemo } from 'react'
+import { motion } from 'framer-motion'
+import {
+  ArrowLeft, Star, MapPin, Navigation, Clock, Coffee, Users, Percent,
+  ChevronLeft, ChevronRight, LogIn, LogOut,
+} from 'lucide-react'
+import { supabase } from '../../lib/supabase'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../shared/Toast'
+
+interface CafeDetailProps {
+  cafe: any                       // full cafes row
+  userCoords?: { lat: number; lng: number } | null
+  onBack: () => void
+  onReserve: () => void
+}
+
+interface Review {
+  id: string
+  user_id: string
+  stars: number
+  comment: string | null
+  created_at: string
+  users?: { username: string; avatar_url: string | null }
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371
+  const dLat = (b.lat - a.lat) * Math.PI / 180
+  const dLng = (b.lng - a.lng) * Math.PI / 180
+  const lat1 = a.lat * Math.PI / 180
+  const lat2 = b.lat * Math.PI / 180
+  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2)
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onReserve }) => {
+  const { user } = useAuth()
+  const { showToast } = useToast()
+  const [tab, setTab] = useState<'about' | 'reviews' | 'hours' | 'photos'>('about')
+  const [reviews, setReviews] = useState<Review[]>([])
+  const [loadingReviews, setLoadingReviews] = useState(true)
+  const [photoIdx, setPhotoIdx] = useState(0)
+  const [liveCount, setLiveCount] = useState(0)
+  const [myCheckinId, setMyCheckinId] = useState<string | null>(null)
+  const [checkingIn, setCheckingIn] = useState(false)
+
+  const photos = useMemo<string[]>(() => {
+    const all: string[] = []
+    if (cafe.cover_url) all.push(cafe.cover_url)
+    if (cafe.photos?.length) all.push(...cafe.photos)
+    return Array.from(new Set(all))
+  }, [cafe])
+
+  const distKm = userCoords && cafe.lat != null && cafe.lng != null
+    ? haversineKm(userCoords, { lat: cafe.lat, lng: cafe.lng })
+    : null
+
+  // Fetch reviews
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      setLoadingReviews(true)
+      const { data: rows } = await supabase
+        .from('cafe_ratings')
+        .select('id, user_id, stars, comment, created_at')
+        .eq('cafe_id', cafe.id)
+        .order('created_at', { ascending: false })
+        .limit(50)
+      if (cancelled) return
+      const userIds = Array.from(new Set((rows ?? []).map((r: any) => r.user_id)))
+      let usrMap: Record<string, { username: string; avatar_url: string | null }> = {}
+      if (userIds.length) {
+        const { data: usrs } = await supabase.from('users').select('id, username, avatar_url').in('id', userIds)
+        ;(usrs ?? []).forEach((u: any) => { usrMap[u.id] = { username: u.username, avatar_url: u.avatar_url } })
+      }
+      setReviews(((rows ?? []) as any[]).map(r => ({
+        ...r, users: usrMap[r.user_id] ?? { username: 'Anonymous', avatar_url: null },
+      })))
+      setLoadingReviews(false)
+    })()
+    return () => { cancelled = true }
+  }, [cafe.id])
+
+  // Fetch checkin state
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const { data } = await supabase
+        .from('cafe_checkins')
+        .select('id, user_id')
+        .eq('cafe_id', cafe.id)
+        .is('checked_out_at', null)
+      if (cancelled || !data) return
+      setLiveCount(data.length)
+      setMyCheckinId(data.find((c: any) => c.user_id === user?.id)?.id ?? null)
+    })()
+    return () => { cancelled = true }
+  }, [cafe.id, user])
+
+  const toggleCheckin = async () => {
+    if (!user || checkingIn) return
+    setCheckingIn(true)
+    if (myCheckinId) {
+      await supabase.from('cafe_checkins').update({ checked_out_at: new Date().toISOString() }).eq('id', myCheckinId)
+      setMyCheckinId(null); setLiveCount(c => Math.max(0, c - 1))
+      showToast('Checked out')
+    } else {
+      const { data, error } = await supabase.from('cafe_checkins').insert({ user_id: user.id, cafe_id: cafe.id }).select('id').single()
+      if (error) showToast('Check-in failed', 'error')
+      else { setMyCheckinId(data.id); setLiveCount(c => c + 1); showToast('Checked in') }
+    }
+    setCheckingIn(false)
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
+      style={{ minHeight: '100%', paddingBottom: '6rem' }}
+    >
+      {/* Hero w/ carousel */}
+      <div style={{ position: 'relative', borderRadius: 'var(--r-xl)', overflow: 'hidden', height: 260, background: 'var(--bg-3)' }}>
+        {photos.length === 0 ? (
+          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Coffee size={42} color="var(--text-4)" strokeWidth={1} />
+          </div>
+        ) : (
+          <>
+            <img src={photos[photoIdx]} alt={cafe.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            {photos.length > 1 && (
+              <>
+                <button
+                  onClick={() => setPhotoIdx(i => (i - 1 + photos.length) % photos.length)}
+                  style={carouselBtn('left')}
+                ><ChevronLeft size={20} strokeWidth={2.4} /></button>
+                <button
+                  onClick={() => setPhotoIdx(i => (i + 1) % photos.length)}
+                  style={carouselBtn('right')}
+                ><ChevronRight size={20} strokeWidth={2.4} /></button>
+                <div style={{
+                  position: 'absolute', bottom: 10, left: '50%', transform: 'translateX(-50%)',
+                  display: 'flex', gap: 4,
+                }}>
+                  {photos.map((_, i) => (
+                    <span key={i} style={{
+                      width: i === photoIdx ? 18 : 6, height: 6,
+                      borderRadius: 999, background: i === photoIdx ? '#fff' : 'rgba(255,255,255,0.55)',
+                      transition: 'width 0.2s',
+                    }} />
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        <button
+          onClick={onBack}
+          style={{
+            position: 'absolute', top: 14, left: 14,
+            width: 38, height: 38, borderRadius: '50%',
+            background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)',
+            border: 'none', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: '#fff',
+          }}
+        ><ArrowLeft size={18} strokeWidth={2.2} /></button>
+
+        {cafe.discount_percent > 0 && (
+          <div style={{
+            position: 'absolute', top: 14, right: 14,
+            background: 'linear-gradient(135deg, #F59E0B, #EA580C)', color: '#fff',
+            padding: '6px 12px', borderRadius: 999, fontSize: '0.78rem', fontWeight: 800,
+            display: 'flex', alignItems: 'center', gap: 4,
+            boxShadow: '0 2px 10px rgba(234,88,12,0.4)',
+          }}>
+            <Percent size={12} strokeWidth={2.5} /> {cafe.discount_percent}% OFF
+          </div>
+        )}
+      </div>
+
+      {/* Title + meta */}
+      <div style={{ padding: '1rem 0.25rem 0' }}>
+        <h1 style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--text-1)', letterSpacing: '-0.02em', margin: 0 }}>
+          {cafe.name}
+        </h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.4rem' }}>
+          {cafe.rating_count > 0 && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'rgba(34,197,94,0.12)', color: '#16a34a', padding: '3px 9px', borderRadius: 6, fontSize: '0.82rem', fontWeight: 800 }}>
+              <Star size={13} strokeWidth={2.2} fill="currentColor" /> {cafe.rating_avg.toFixed(1)} <span style={{ fontWeight: 600, opacity: 0.85 }}>({cafe.rating_count})</span>
+            </span>
+          )}
+          {distKm != null && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.82rem', color: 'var(--text-2)', fontWeight: 600 }}>
+              <Navigation size={12} strokeWidth={2.2} /> {distKm < 1 ? `${Math.round(distKm * 1000)}m away` : `${distKm.toFixed(1)}km away`}
+            </span>
+          )}
+          {liveCount > 0 && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.82rem', color: '#16a34a', fontWeight: 700 }}>
+              <Users size={12} strokeWidth={2.2} /> {liveCount} here
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{
+        display: 'flex', gap: 4, marginTop: '1.25rem', marginBottom: '1rem',
+        borderBottom: '1px solid var(--sep-2)',
+      }}>
+        {(['about', 'reviews', 'hours', 'photos'] as const).map(t => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            style={{
+              flex: 1, padding: '0.7rem 0',
+              background: 'none', border: 'none', cursor: 'pointer',
+              fontFamily: 'var(--font)', fontSize: '0.85rem',
+              fontWeight: tab === t ? 800 : 600,
+              color: tab === t ? 'var(--text-1)' : 'var(--text-3)',
+              borderBottom: `2px solid ${tab === t ? 'var(--text-1)' : 'transparent'}`,
+              textTransform: 'capitalize',
+              transition: 'color 0.15s, border-color 0.15s',
+            }}
+          >{t}</button>
+        ))}
+      </div>
+
+      {/* Tab body */}
+      {tab === 'about' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0 0.25rem' }}>
+          {cafe.description && (
+            <p style={{ fontSize: '0.92rem', color: 'var(--text-2)', lineHeight: 1.55, margin: 0 }}>
+              {cafe.description}
+            </p>
+          )}
+          {cafe.location && (
+            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--bg-2)', padding: '0.85rem 1rem', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)' }}>
+              <MapPin size={16} strokeWidth={2.2} color="var(--text-2)" style={{ marginTop: 2, flexShrink: 0 }} />
+              <div>
+                <p style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', margin: 0 }}>Location</p>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-1)', margin: '0.15rem 0 0', fontWeight: 600 }}>{cafe.location}</p>
+              </div>
+            </div>
+          )}
+          {cafe.vibe_tags?.length > 0 && (
+            <div>
+              <p style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', margin: '0 0 0.5rem' }}>Vibes</p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {cafe.vibe_tags.map((t: string) => (
+                  <span key={t} style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-2)', background: 'var(--bg-2)', border: '1px solid var(--sep-2)', padding: '5px 11px', borderRadius: 999 }}>{t}</span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'reviews' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0 0.25rem' }}>
+          {loadingReviews ? (
+            <p style={{ color: 'var(--text-3)', fontSize: '0.88rem', textAlign: 'center', padding: '2rem 0' }}>Loading…</p>
+          ) : reviews.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '3rem 1rem', background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '2px dashed var(--sep-2)' }}>
+              <Star size={32} color="var(--text-4)" strokeWidth={1} />
+              <p style={{ fontSize: '0.95rem', color: 'var(--text-1)', fontWeight: 700, marginTop: '0.75rem', marginBottom: '0.3rem' }}>No reviews yet</p>
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-3)' }}>Be the first to share what this place feels like.</p>
+            </div>
+          ) : reviews.map(r => (
+            <div key={r.id} style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)', padding: '0.875rem 1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.4rem' }}>
+                <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--bg-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, color: 'var(--text-1)', fontSize: '0.85rem', flexShrink: 0 }}>
+                  {r.users?.username?.[0]?.toUpperCase() ?? '?'}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-1)' }}>{r.users?.username ?? 'Anonymous'}</p>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    {[1, 2, 3, 4, 5].map(n => (
+                      <Star key={n} size={11} strokeWidth={2.2}
+                        color={n <= r.stars ? '#F59E0B' : 'var(--text-4)'}
+                        fill={n <= r.stars ? '#F59E0B' : 'none'} />
+                    ))}
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-3)' }}>
+                  {timeAgo(r.created_at)}
+                </span>
+              </div>
+              {r.comment && <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem', color: 'var(--text-2)', lineHeight: 1.5 }}>{r.comment}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'hours' && (
+        <div style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', overflow: 'hidden' }}>
+          {DAYS.map(day => {
+            const isToday = DAYS[new Date().getDay()] === day
+            const range = cafe.operating_hours?.[day]
+            return (
+              <div key={day} style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                padding: '0.85rem 1rem',
+                borderBottom: '1px solid var(--sep-2)',
+                background: isToday ? 'rgba(124,58,237,0.05)' : 'transparent',
+              }}>
+                <span style={{
+                  fontWeight: isToday ? 800 : 600,
+                  color: isToday ? 'var(--text-1)' : 'var(--text-2)',
+                  fontSize: '0.9rem',
+                  display: 'flex', alignItems: 'center', gap: 6,
+                }}>
+                  {isToday && <Clock size={13} strokeWidth={2.4} color="#7C3AED" />}
+                  {day}
+                  {isToday && <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#7C3AED', background: 'rgba(124,58,237,0.12)', padding: '2px 6px', borderRadius: 999, marginLeft: 4 }}>TODAY</span>}
+                </span>
+                <span style={{ fontSize: '0.88rem', color: range ? 'var(--text-1)' : 'var(--text-4)', fontWeight: 600 }}>
+                  {range ?? 'Closed'}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {tab === 'photos' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+          {photos.length === 0
+            ? <p style={{ gridColumn: '1/-1', textAlign: 'center', color: 'var(--text-3)', padding: '2rem 0' }}>No photos yet.</p>
+            : photos.map((url, i) => (
+              <button key={i} onClick={() => { setPhotoIdx(i); setTab('about'); window.scrollTo({ top: 0, behavior: 'smooth' }) }} style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', aspectRatio: '1 / 1', borderRadius: 10, overflow: 'hidden' }}>
+                <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              </button>
+            ))}
+        </div>
+      )}
+
+      {/* Sticky action bar */}
+      <div style={{
+        position: 'fixed', left: 0, right: 0, bottom: 0,
+        background: 'var(--glass-modal)',
+        backdropFilter: 'blur(20px) saturate(180%)',
+        WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+        borderTop: '1px solid var(--sep-2)',
+        padding: '0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom))',
+        display: 'flex', gap: '0.55rem', zIndex: 50,
+      }}>
+        <button
+          onClick={toggleCheckin}
+          disabled={checkingIn}
+          style={{
+            flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+            padding: '0.85rem',
+            borderRadius: 'var(--r-lg)',
+            border: myCheckinId ? 'none' : '1px solid var(--sep-2)',
+            background: myCheckinId ? 'rgba(34,197,94,0.18)' : 'var(--bg-2)',
+            color: myCheckinId ? '#16a34a' : 'var(--text-1)',
+            fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'var(--font)',
+            opacity: checkingIn ? 0.7 : 1,
+          }}
+        >
+          {myCheckinId ? <><LogOut size={14} strokeWidth={2.2} /> Check out</> : <><LogIn size={14} strokeWidth={2.2} /> Check in</>}
+        </button>
+        <button
+          onClick={onReserve}
+          style={{
+            flex: 1.6, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+            padding: '0.85rem',
+            borderRadius: 'var(--r-lg)',
+            border: 'none',
+            background: 'var(--accent)', color: 'var(--accent-fg)',
+            fontWeight: 800, fontSize: '0.92rem', cursor: 'pointer', fontFamily: 'var(--font)',
+          }}
+        >Reserve a spot</button>
+      </div>
+    </motion.div>
+  )
+}
+
+const carouselBtn = (side: 'left' | 'right'): React.CSSProperties => ({
+  position: 'absolute', top: '50%', transform: 'translateY(-50%)',
+  [side]: 10,
+  width: 36, height: 36, borderRadius: '50%',
+  background: 'rgba(0,0,0,0.55)', border: 'none', cursor: 'pointer',
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+  color: '#fff',
+})
+
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime()
+  if (diff < 60000) return 'now'
+  if (diff < 3.6e6) return `${Math.floor(diff / 60000)}m`
+  if (diff < 8.64e7) return `${Math.floor(diff / 3.6e6)}h`
+  if (diff < 6.048e8) return `${Math.floor(diff / 8.64e7)}d`
+  return `${Math.floor(diff / 6.048e8)}w`
+}
+
+export default CafeDetail

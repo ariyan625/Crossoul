@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Globe, Compass, Coffee, MessageSquare, User, Briefcase, Lock, TrendingUp, Zap, Wind, Radio, BookOpen, ArrowLeft } from 'lucide-react'
+import { X, Compass, Briefcase, Lock, TrendingUp, Zap, Wind, Radio, BookOpen, ArrowLeft, MessageSquare, User } from 'lucide-react'
 import { useDial } from '../../context/DialContext'
 import { DIAL_MODES, type FrequencyId } from '../dial/dialModes'
 import { useAuth } from '../../context/AuthContext'
@@ -308,47 +308,37 @@ const FeedMenu: React.FC<FeedMenuProps> = ({ onClose, activeView, onNavigate }) 
                 </div>
               </div>
 
-              {/* Divider */}
-              <div style={{ height: 1, background: 'var(--sep-2)', margin: '0.25rem 1.125rem' }} />
-
-              {/* ── Navigate section ── */}
-              <div style={{ padding: '0.375rem 0.75rem 0.875rem' }}>
-                <p style={{ fontSize: '0.68rem', fontWeight: '600', color: 'var(--text-3)', letterSpacing: '0.06em', textTransform: 'uppercase', padding: '0 0.375rem', marginBottom: '0.375rem' }}>
-                  Go To
-                </p>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.35rem' }}>
-                  {[
-                    { view: 'global',    icon: <Globe size={16} strokeWidth={2} />,        label: 'Global Feed' },
-                    { view: 'discovery', icon: <Compass size={16} strokeWidth={2} />,      label: 'Campus Circles' },
-                    { view: 'circles',   icon: <Lock size={16} strokeWidth={2} />,         label: 'My Circles' },
-                    { view: 'cafes',     icon: <Coffee size={16} strokeWidth={2} />,       label: 'Places' },
-                    { view: 'chats',     icon: <MessageSquare size={16} strokeWidth={2} />, label: 'Messages' },
-                    { view: 'profile',   icon: <User size={16} strokeWidth={2} />,         label: 'My Profile' },
-                    ...(profile?.role === 'partner' ? [{ view: 'business', icon: <Briefcase size={16} strokeWidth={2} />, label: 'Cafe Dashboard' }] : []),
-                  ].map(item => {
-                    const isCurrentView = activeView === item.view
-                    return (
-                      <button
-                        key={item.view}
-                        onClick={() => handleNav(item.view)}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: '0.625rem',
-                          padding: '0.625rem 0.875rem', borderRadius: 'var(--r-lg)',
-                          border: '1px solid var(--sep-2)',
-                          background: isCurrentView ? 'var(--bg-3)' : 'transparent',
-                          color: isCurrentView ? 'var(--text-1)' : 'var(--text-2)',
-                          cursor: 'pointer', fontSize: '0.82rem', fontWeight: isCurrentView ? '600' : '400',
-                          fontFamily: 'var(--font)', textAlign: 'left', width: '100%',
-                          transition: 'all 0.15s',
-                        }}
-                        onMouseEnter={e => { if (!isCurrentView) e.currentTarget.style.background = 'var(--bg-3)' }}
-                        onMouseLeave={e => { if (!isCurrentView) e.currentTarget.style.background = 'transparent' }}
-                      >
-                        {item.icon} {item.label}
-                      </button>
-                    )
-                  })}
-                </div>
+              {/* ── More — only non-duplicate destinations (bottom tab already covers Feed/Circles/Places/Chats/Profile) ── */}
+              <div style={{ padding: '0.5rem 1.125rem 1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {[
+                  { view: 'discovery', icon: <Compass size={15} strokeWidth={2} />,        label: 'Discover' },
+                  { view: 'chats',     icon: <MessageSquare size={15} strokeWidth={2} />,  label: 'Chats' },
+                  { view: 'profile',   icon: <User size={15} strokeWidth={2} />,           label: 'Profile' },
+                  ...(profile?.role === 'partner' ? [{ view: 'business', icon: <Briefcase size={15} strokeWidth={2} />, label: 'Cafe Dashboard' }] : []),
+                ].map(item => {
+                  const isCurrentView = activeView === item.view
+                  return (
+                    <button
+                      key={item.view}
+                      onClick={() => handleNav(item.view)}
+                      style={{
+                        minHeight: 44,
+                        display: 'inline-flex', alignItems: 'center', gap: '0.5rem',
+                        padding: '0 0.875rem', borderRadius: 999,
+                        border: '1px solid var(--sep-2)',
+                        background: isCurrentView ? 'var(--bg-3)' : 'transparent',
+                        color: isCurrentView ? 'var(--text-1)' : 'var(--text-2)',
+                        cursor: 'pointer', fontSize: '0.82rem',
+                        fontWeight: isCurrentView ? '700' : '500',
+                        fontFamily: 'var(--font)', transition: 'all 0.15s',
+                      }}
+                      onMouseEnter={e => { if (!isCurrentView) e.currentTarget.style.background = 'var(--bg-3)' }}
+                      onMouseLeave={e => { if (!isCurrentView) e.currentTarget.style.background = 'transparent' }}
+                    >
+                      {item.icon} {item.label}
+                    </button>
+                  )
+                })}
               </div>
             </motion.div>
           )}

@@ -1,59 +1,107 @@
-import React, { useRef, useState, useEffect } from 'react'
+import React, { useRef, useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Camera, Share2, Settings, Edit3, Check, X, Globe, Zap } from 'lucide-react'
+import {
+  Sparkles, Camera, Share2, Settings, Edit3, Check, X, Globe, Zap,
+  Stamp as StampIcon, Bookmark, Hash, Coffee, MessageSquare, Users, Search, MessageCircle, Heart,
+} from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { compressImage } from '../lib/imageCompression'
 import { useToast } from '../components/shared/Toast'
 import DigitalCard from '../components/layout/DigitalCard'
 import StatusPicker from '../components/social/StatusPicker'
+import ChatStampCard from '../components/memes/ChatStampCard'
+import { useSavedStamps, toSoulStamp, type CommunityStampRow } from '../hooks/useCommunityStamps'
 
 interface ProfileViewProps {
   onNavigateToSettings?: () => void
+  onNavigate?: (view: string, data?: any) => void
 }
 
-const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
+type TabKey = 'stamps' | 'posts' | 'cards'
+
+interface PostRow {
+  id: string
+  content: string | null
+  media_url: string | null
+  media_type: string | null
+  created_at: string
+  score: number
+  post_type: string
+}
+
+const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavigate }) => {
   const { profile, user, refreshProfile } = useAuth()
   const { showToast } = useToast()
 
   const avatarInputRef = useRef<HTMLInputElement>(null)
-  const coverInputRef = useRef<HTMLInputElement>(null)
+  const coverInputRef  = useRef<HTMLInputElement>(null)
 
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null)
-  const [coverPreview, setCoverPreview] = useState<string | null>(null)
+  const [avatarPreview, setAvatarPreview]   = useState<string | null>(null)
+  const [coverPreview, setCoverPreview]     = useState<string | null>(null)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
-  const [uploadingCover, setUploadingCover] = useState(false)
-  const [hoverAvatar, setHoverAvatar] = useState(false)
-  const [hoverCover, setHoverCover] = useState(false)
+  const [uploadingCover, setUploadingCover]   = useState(false)
   const [editingBio, setEditingBio] = useState(false)
-  const [bioDraft, setBioDraft] = useState('')
-  const [savingBio, setSavingBio] = useState(false)
+  const [bioDraft, setBioDraft]     = useState('')
+  const [savingBio, setSavingBio]   = useState(false)
   const [showStatusPicker, setShowStatusPicker] = useState(false)
+  const [tab, setTab] = useState<TabKey>('stamps')
+  const [openPost, setOpenPost] = useState<PostRow | null>(null)
+  const [showConnections, setShowConnections] = useState(false)
 
+  // Live counts
+  const [postCount, setPostCount]               = useState<number | null>(null)
+  const [connectionCount, setConnectionCount]   = useState<number | null>(null)
+  const [visitCount, setVisitCount]             = useState<number | null>(null)
+  const [recentPosts, setRecentPosts]           = useState<PostRow[]>([])
+  const [ownStamps, setOwnStamps]               = useState<CommunityStampRow[]>([])
+
+  const { rows: savedStamps } = useSavedStamps()
+
+  useEffect(() => { setBioDraft(profile?.bio ?? '') }, [profile?.bio])
+
+  // ── fetch counts + lists ────────────────────────────────────
   useEffect(() => {
-    setBioDraft(profile?.bio ?? '')
-  }, [profile?.bio])
+    if (!user) return
+    let cancelled = false
+
+    Promise.all([
+      supabase.from('posts').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+      supabase.from('connections')
+        .select('*', { count: 'exact', head: true })
+        .or(`requester_id.eq.${user.id},receiver_id.eq.${user.id}`)
+        .eq('status', 'connected'),
+      supabase.from('cafe_checkins')
+        .select('cafe_id', { count: 'exact', head: true })
+        .eq('user_id', user.id),
+      supabase.from('posts')
+        .select('id, content, media_url, media_type, created_at, score, post_type')
+        .eq('user_id', user.id).order('created_at', { ascending: false }).limit(12),
+      supabase.from('community_stamps')
+        .select('*').eq('creator_id', user.id)
+        .order('created_at', { ascending: false }),
+    ]).then(([pc, cc, vc, pr, os]) => {
+      if (cancelled) return
+      setPostCount(pc.count ?? 0)
+      setConnectionCount(cc.count ?? 0)
+      setVisitCount(vc.count ?? 0)
+      setRecentPosts((pr.data as PostRow[]) ?? [])
+      setOwnStamps((os.data as CommunityStampRow[]) ?? [])
+    })
+    return () => { cancelled = true }
+  }, [user?.id])
+
+  // Profile completion (slim bar)
+  const completionFields = [!!profile?.avatar_url, !!profile?.bio, !!profile?.full_name, !!profile?.alias_name, !!profile?.cover_url]
+  const completion = Math.round(completionFields.filter(Boolean).length / completionFields.length * 100)
 
   const initials = profile?.username
     ? profile.username.slice(0, 2).toUpperCase()
     : user?.email?.[0]?.toUpperCase() ?? '?'
 
-  // Profile completion ring
-  const completionFields = [
-    !!profile?.avatar_url,
-    !!profile?.bio,
-    !!profile?.full_name,
-    !!profile?.alias_name,
-    !!profile?.cover_url,
-  ]
-  const completion = Math.round(completionFields.filter(Boolean).length / completionFields.length * 100)
-  const RING_R = 46
-  const RING_CIRC = 2 * Math.PI * RING_R
-  const ringFill = RING_CIRC * completion / 100
-
+  // ── upload helpers ──────────────────────────────────────────
   async function uploadPhoto(
-    file: File,
-    bucket: string,
+    file: File, bucket: string,
     field: 'avatar_url' | 'cover_url',
     setPreview: (url: string) => void,
     setUploading: (v: boolean) => void,
@@ -65,531 +113,334 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
       const compressed = await compressImage(file)
       const ext = compressed.name.split('.').pop() ?? 'jpg'
       const path = `${user.id}/${Date.now()}.${ext}`
-      const { error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(path, compressed, { upsert: true })
-      if (uploadError) throw uploadError
+      const { error: upErr } = await supabase.storage.from(bucket).upload(path, compressed, { upsert: true })
+      if (upErr) throw upErr
       const { data: { publicUrl } } = supabase.storage.from(bucket).getPublicUrl(path)
-      const { error: updateError } = await supabase
-        .from('users')
-        .update({ [field]: publicUrl })
-        .eq('id', user.id)
-      if (updateError) throw updateError
+      const { error: updErr } = await supabase.from('users').update({ [field]: publicUrl }).eq('id', user.id)
+      if (updErr) throw updErr
       await refreshProfile()
       showToast('Photo updated', 'success')
     } catch (err: any) {
       showToast(err?.message ?? 'Upload failed', 'error')
       setPreview('')
-    } finally {
-      setUploading(false)
-    }
+    } finally { setUploading(false) }
+  }
+  const onAvatar = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]; if (f) uploadPhoto(f, 'avatars', 'avatar_url', setAvatarPreview, setUploadingAvatar)
+  }
+  const onCover = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]; if (f) uploadPhoto(f, 'covers', 'cover_url', setCoverPreview, setUploadingCover)
   }
 
-  function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    uploadPhoto(file, 'avatars', 'avatar_url', setAvatarPreview, setUploadingAvatar)
-  }
-
-  function handleCoverChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    uploadPhoto(file, 'covers', 'cover_url', setCoverPreview, setUploadingCover)
-  }
-
+  // ── save bio ────────────────────────────────────────────────
   async function saveBio() {
     if (!user) return
     setSavingBio(true)
     try {
-      const { error } = await supabase
-        .from('users')
-        .update({ bio: bioDraft.trim() })
-        .eq('id', user.id)
+      const { error } = await supabase.from('users').update({ bio: bioDraft.trim() }).eq('id', user.id)
       if (error) throw error
       await refreshProfile()
       showToast('Bio saved', 'success')
       setEditingBio(false)
-    } catch (err: any) {
-      showToast(err?.message ?? 'Failed to save', 'error')
-    } finally {
-      setSavingBio(false)
-    }
+    } catch (err: any) { showToast(err?.message ?? 'Failed', 'error') }
+    finally { setSavingBio(false) }
   }
 
-  function handleShare() {
+  const handleShare = () => {
     const handle = profile?.username ?? user?.id
     const url = `${window.location.origin}/u/${handle}`
-    if (navigator.share) {
-      navigator.share({ title: `${profile?.username} on CROSSOUL`, url }).catch(() => {})
-    } else {
-      navigator.clipboard?.writeText(url)
-        .then(() => showToast('Profile link copied', 'success'))
-        .catch(() => showToast(`crossoul.app/u/${handle}`, 'success'))
-    }
+    if (navigator.share) navigator.share({ title: `${profile?.username} on CROSSOUL`, url }).catch(() => {})
+    else navigator.clipboard?.writeText(url).then(() => showToast('Profile link copied', 'success')).catch(() => {})
   }
 
   const avatarSrc = avatarPreview || profile?.avatar_url
-  const coverSrc = coverPreview || profile?.cover_url
+  const coverSrc  = coverPreview  || profile?.cover_url
+
+  // Mine tab union of own creations + saved (unique)
+  const mineStamps = useMemo(() => {
+    const map = new Map<string, CommunityStampRow>()
+    ownStamps.forEach(r => map.set(r.id, r))
+    savedStamps.forEach(r => map.set(r.id, r))
+    return Array.from(map.values())
+  }, [ownStamps, savedStamps])
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: [0.4, 0, 0.2, 1] }}
-      style={{ maxWidth: 620, margin: '0 auto', paddingBottom: '2rem' }}
+      style={{ maxWidth: 680, margin: '0 auto', paddingBottom: '4rem' }}
     >
-      {/* Hidden file inputs */}
-      <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarChange} />
-      <input ref={coverInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleCoverChange} />
+      <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={onAvatar} />
+      <input ref={coverInputRef}  type="file" accept="image/*" style={{ display: 'none' }} onChange={onCover} />
 
-      {/* ── Hero Card ── */}
-      <div style={{
-        background: 'var(--bg-2)',
-        borderRadius: 'var(--r-xl)',
-        border: '1px solid var(--sep-2)',
-        overflow: 'hidden',
-        marginBottom: '1rem',
-        boxShadow: 'var(--shadow-sm)',
-      }}>
-
-        {/* Cover — 160px tall */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label="Change cover photo"
+      {/* ── HERO ── */}
+      <div style={{ position: 'relative', marginBottom: 64 }}>
+        {/* Cover */}
+        <button
           onClick={() => !uploadingCover && coverInputRef.current?.click()}
-          onKeyDown={e => e.key === 'Enter' && !uploadingCover && coverInputRef.current?.click()}
-          onMouseEnter={() => setHoverCover(true)}
-          onMouseLeave={() => setHoverCover(false)}
+          aria-label="Change cover photo"
           style={{
-            height: 160,
+            position: 'relative', width: '100%', height: 220,
             background: coverSrc
               ? `url(${coverSrc}) center/cover no-repeat`
-              : 'linear-gradient(135deg, var(--bg-3) 0%, var(--bg-4) 50%, var(--bg-3) 100%)',
-            position: 'relative',
-            cursor: 'pointer',
+              : 'var(--bg-3)',
+            border: 'none', padding: 0, cursor: 'pointer', display: 'block',
+            borderRadius: 'var(--r-xl)', overflow: 'hidden',
+            boxShadow: 'var(--shadow-sm)',
           }}
         >
           {!coverSrc && (
-            <div style={{
-              position: 'absolute', inset: 0,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              opacity: 0.07,
-            }}>
-              <Sparkles size={80} color="var(--text-1)" />
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.12 }}>
+              <Sparkles size={120} color="#fff" />
             </div>
           )}
+          {/* Bottom darken for text overlay */}
+          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 60%, rgba(0,0,0,0.4) 100%)' }} />
+          {/* Edit cover pill */}
           <div style={{
-            position: 'absolute', inset: 0,
-            background: 'rgba(0,0,0,0.32)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            opacity: (hoverCover || uploadingCover) ? 1 : 0,
-            transition: 'opacity 0.18s',
+            position: 'absolute', top: 12, right: 12,
+            background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
+            color: '#fff', borderRadius: 999, padding: '6px 12px',
+            display: 'flex', alignItems: 'center', gap: 5,
+            fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em',
+            border: '1px solid rgba(255,255,255,0.18)',
           }}>
             {uploadingCover
-              ? <div style={{ width: 22, height: 22, border: '2.5px solid #fff', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
-              : <Camera size={24} color="#fff" strokeWidth={1.75} />
-            }
+              ? <div className="loading-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} />
+              : <Camera size={12} strokeWidth={2.2} />} Cover
           </div>
-        </div>
+        </button>
 
-        <div style={{ padding: '0 1.25rem 1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-          
-          {/* Avatar with completion ring */}
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Change profile photo"
-            onClick={() => !uploadingAvatar && avatarInputRef.current?.click()}
-            onKeyDown={e => e.key === 'Enter' && !uploadingAvatar && avatarInputRef.current?.click()}
-            onMouseEnter={() => setHoverAvatar(true)}
-            onMouseLeave={() => setHoverAvatar(false)}
-            style={{ position: 'relative', width: 96, height: 96, flexShrink: 0, cursor: 'pointer', marginTop: -48, marginBottom: '0.75rem' }}
-          >
-            {/* SVG completion ring */}
-            <svg
-              viewBox="0 0 104 104"
-              style={{
-                position: 'absolute',
-                inset: -8,
-                width: 'calc(100% + 16px)',
-                height: 'calc(100% + 16px)',
-                pointerEvents: 'none',
-                overflow: 'visible',
-              }}
-            >
-              <circle cx="52" cy="52" r={RING_R} fill="none" stroke="var(--sep-2)" strokeWidth="2.5" />
-              {completion > 0 && (
-                <circle
-                  cx="52" cy="52" r={RING_R} fill="none"
-                  stroke="var(--text-1)" strokeWidth="2.5"
-                  strokeDasharray={`${ringFill} ${RING_CIRC - ringFill}`}
-                  strokeDashoffset={RING_CIRC * 0.25}
-                  strokeLinecap="round"
-                  style={{ transition: 'stroke-dasharray 0.8s ease' }}
-                />
-              )}
-            </svg>
-
-            {/* Avatar circle */}
-            <div style={{
-              width: 96, height: 96, borderRadius: '50%',
-              background: avatarSrc ? 'transparent' : 'var(--bg-4)',
-              border: '4px solid var(--bg-2)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '1.75rem', fontWeight: '700', color: 'var(--text-1)',
-              boxShadow: 'var(--shadow)',
-              position: 'relative', overflow: 'hidden',
-            }}>
-              {avatarSrc
-                ? <img src={avatarSrc} alt="avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setAvatarPreview('')} />
-                : initials
-              }
-              <div style={{
-                position: 'absolute', inset: 0,
-                background: 'rgba(0,0,0,0.42)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                opacity: (hoverAvatar || uploadingAvatar) ? 1 : 0,
-                transition: 'opacity 0.18s',
-              }}>
-                {uploadingAvatar
-                  ? <div style={{ width: 18, height: 18, border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
-                  : <Camera size={20} color="#fff" strokeWidth={1.75} />
-                }
-              </div>
-            </div>
-
-            {/* Completion badge */}
-            {completion < 100 && (
-              <div style={{
-                position: 'absolute', bottom: -2, right: -2,
-                background: 'var(--bg-3)',
-                border: '2px solid var(--bg-2)',
-                borderRadius: 99,
-                padding: '2px 8px',
-                fontSize: '0.65rem', fontWeight: 700,
-                color: 'var(--text-3)',
-                fontFamily: 'var(--font)',
-                lineHeight: 1.4,
-                whiteSpace: 'nowrap',
-              }}>
-                {completion}%
-              </div>
-            )}
-          </div>
-
-          {/* Name + meta */}
-          <p style={{
-            fontWeight: '700',
-            fontSize: '1.35rem',
-            letterSpacing: 'var(--tracking-tight)',
-            color: 'var(--text-1)',
-            marginBottom: '0.15rem',
-            lineHeight: 1.2,
-          }}>
-            {profile?.full_name || profile?.username || 'Anonymous'}
-          </p>
-
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
-            {profile?.username && (
-              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-3)', fontWeight: '500' }}>
-                @{profile.username}
-              </p>
-            )}
-            {profile?.alias_name && (
-              <>
-                <span style={{ color: 'var(--sep)' }}>•</span>
-                <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-3)', fontWeight: '500' }}>
-                  ~{profile.alias_name}
-                </p>
-              </>
-            )}
-            {profile?.website && (
-              <>
-                <span style={{ color: 'var(--sep)' }}>•</span>
-                <a
-                  href={profile.website}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    fontSize: '0.85rem',
-                    color: 'var(--chat-out, #2563EB)',
-                    display: 'inline-flex', alignItems: 'center', gap: '0.25rem',
-                    textDecoration: 'none', fontWeight: '500'
-                  }}
-                >
-                  <Globe size={12} strokeWidth={2} />
-                  {profile.website.replace(/^https?:\/\//, '')}
-                </a>
-              </>
-            )}
-          </div>
-
-          {/* Bio — inline editable */}
-          <div style={{ width: '100%', maxWidth: 400, marginTop: '0.5rem', marginBottom: '1.5rem' }}>
-            <AnimatePresence mode="wait">
-              {editingBio ? (
-                <motion.div
-                  key="editing"
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 4 }}
-                  transition={{ duration: 0.14 }}
-                >
-                  <textarea
-                    value={bioDraft}
-                    onChange={e => setBioDraft(e.target.value.slice(0, 160))}
-                    maxLength={160}
-                    placeholder="Add a short bio to express yourself…"
-                    autoFocus
-                    rows={3}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-3)',
-                      border: '1px solid var(--sep)',
-                      borderRadius: 'var(--r-sm)',
-                      padding: '0.75rem 1rem',
-                      resize: 'none',
-                      outline: 'none',
-                      fontSize: '0.9rem',
-                      color: 'var(--text-1)',
-                      fontFamily: 'var(--font)',
-                      lineHeight: '1.6',
-                      letterSpacing: 'var(--tracking)',
-                      boxSizing: 'border-box',
-                      textAlign: 'center',
-                    }}
-                  />
-                  <div style={{
-                    display: 'flex', alignItems: 'center',
-                    justifyContent: 'space-between', marginTop: '0.5rem',
-                  }}>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-3)', fontFamily: 'var(--font)' }}>
-                      {bioDraft.length}/160
-                    </span>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <button
-                        onClick={() => { setEditingBio(false); setBioDraft(profile?.bio ?? '') }}
-                        style={{
-                          minHeight: 36, padding: '0 0.875rem',
-                          background: 'none',
-                          border: '1px solid var(--sep-2)',
-                          borderRadius: 'var(--r-sm)', cursor: 'pointer',
-                          color: 'var(--text-3)', fontSize: '0.8rem',
-                          fontFamily: 'var(--font)', fontWeight: '500',
-                          display: 'flex', alignItems: 'center', gap: '0.25rem',
-                        }}
-                      >
-                        <X size={12} /> Cancel
-                      </button>
-                      <button
-                        onClick={saveBio}
-                        disabled={savingBio}
-                        style={{
-                          minHeight: 36, padding: '0 0.875rem',
-                          background: 'var(--text-1)',
-                          border: 'none', borderRadius: 'var(--r-sm)',
-                          cursor: savingBio ? 'default' : 'pointer',
-                          color: 'var(--bg)', fontSize: '0.8rem',
-                          fontFamily: 'var(--font)', fontWeight: '600',
-                          display: 'flex', alignItems: 'center', gap: '0.25rem',
-                          opacity: savingBio ? 0.6 : 1,
-                          transition: 'opacity 0.15s',
-                        }}
-                      >
-                        <Check size={12} /> Save
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="viewing"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.14 }}
-                >
-                  {profile?.bio ? (
-                    <p
-                      onClick={() => setEditingBio(true)}
-                      title="Tap to edit bio"
-                      style={{
-                        fontSize: '0.925rem',
-                        color: 'var(--text-2)',
-                        lineHeight: '1.6',
-                        fontWeight: '400',
-                        cursor: 'text',
-                        margin: 0,
-                        padding: '0.2rem 0',
-                        transition: 'color 0.15s',
-                      }}
-                    >
-                      {profile.bio}
-                    </p>
-                  ) : (
-                    <button
-                      onClick={() => setEditingBio(true)}
-                      style={{
-                        width: '100%',
-                        background: 'var(--bg-3)',
-                        border: '1px dashed var(--sep)',
-                        borderRadius: 'var(--r-sm)',
-                        minHeight: 44, padding: '0.5rem 1rem',
-                        cursor: 'pointer',
-                        color: 'var(--text-3)',
-                        fontSize: '0.85rem',
-                        fontFamily: 'var(--font)',
-                        letterSpacing: 'var(--tracking)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        gap: '0.5rem',
-                        transition: 'all var(--t-fast)',
-                      }}
-                      onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--text-3)'; e.currentTarget.style.color = 'var(--text-2)' }}
-                      onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--sep)'; e.currentTarget.style.color = 'var(--text-3)' }}
-                    >
-                      <Edit3 size={14} strokeWidth={1.75} />
-                      Add a short bio to express yourself
-                    </button>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Status/vibe display */}
-          {(profile?.status || profile?.status_emoji) && (
-            <button
-              onClick={() => setShowStatusPicker(true)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '0.4rem',
-                padding: '0.4rem 0.875rem', borderRadius: 'var(--r-pill)',
-                border: '1px solid var(--sep-2)', background: 'var(--bg-3)',
-                color: 'var(--text-1)', cursor: 'pointer', marginBottom: '1rem',
-                fontFamily: 'var(--font)', fontSize: '0.85rem', fontWeight: '500',
-                transition: 'background var(--t-fast)',
-              }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-4)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-3)'}
-            >
-              {profile.status_emoji && <span style={{ fontSize: '1rem' }}>{profile.status_emoji}</span>}
-              {profile.status && <span>{profile.status}</span>}
-            </button>
-          )}
-
-          {/* Action buttons */}
-          <div style={{ display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'center', flexWrap: 'wrap' }}>
-            {onNavigateToSettings && (
-              <button
-                onClick={onNavigateToSettings}
-                style={{
-                  minHeight: 44, padding: '0 1.25rem', flex: 1, maxWidth: 140,
-                  background: 'var(--bg-3)',
-                  border: '1px solid var(--sep)',
-                  borderRadius: 'var(--r-lg)',
-                  cursor: 'pointer',
-                  color: 'var(--text-1)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem',
-                  fontSize: '0.85rem',
-                  fontFamily: 'var(--font)',
-                  fontWeight: '600',
-                  letterSpacing: 'var(--tracking)',
-                  transition: 'background var(--t-fast)',
-                }}
-                onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-4)'}
-                onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-3)'}
-              >
-                <Settings size={14} strokeWidth={2} /> Edit Profile
-              </button>
-            )}
-
-            <button
-              onClick={handleShare}
-              style={{
-                minHeight: 44, padding: '0 1.25rem', flex: 1, maxWidth: 140,
-                background: 'var(--bg-3)',
-                border: '1px solid var(--sep-2)',
-                borderRadius: 'var(--r-lg)',
-                cursor: 'pointer',
-                color: 'var(--text-1)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem',
-                fontSize: '0.85rem',
-                fontFamily: 'var(--font)',
-                fontWeight: '600',
-                letterSpacing: 'var(--tracking)',
-                transition: 'background var(--t-fast)',
-              }}
-              onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-4)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-3)'}
-            >
-              <Share2 size={14} strokeWidth={2} /> Share
-            </button>
-            
-            <button
-              onClick={() => setShowStatusPicker(true)}
-              style={{
-                minHeight: 44, padding: '0 1.25rem', flex: 1, maxWidth: 140,
-                background: 'var(--text-1)',
-                border: '1px solid transparent',
-                borderRadius: 'var(--r-lg)',
-                cursor: 'pointer',
-                color: 'var(--bg)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem',
-                fontSize: '0.85rem',
-                fontFamily: 'var(--font)',
-                fontWeight: '600',
-                letterSpacing: 'var(--tracking)',
-                transition: 'opacity var(--t-fast)',
-              }}
-              onMouseEnter={e => e.currentTarget.style.opacity = '0.85'}
-              onMouseLeave={e => e.currentTarget.style.opacity = '1'}
-            >
-              <Zap size={14} strokeWidth={2} /> Set Vibe
-            </button>
-          </div>
-
-          {/* Stats row */}
+        {/* Avatar — its own absolute layer, sits ABOVE cover */}
+        <button
+          onClick={(e) => { e.stopPropagation(); if (!uploadingAvatar) avatarInputRef.current?.click() }}
+          aria-label="Change profile photo"
+          style={{
+            position: 'absolute', left: 18, bottom: -56, zIndex: 5,
+            width: 112, height: 112, borderRadius: '50%',
+            padding: 0, border: '5px solid var(--bg)',
+            background: avatarSrc ? '#000' : 'var(--text-1)',
+            cursor: 'pointer', overflow: 'hidden',
+            boxShadow: '0 12px 32px rgba(0,0,0,0.28), 0 4px 12px rgba(0,0,0,0.18)',
+            transform: 'translateZ(0)',
+          }}
+        >
+          {avatarSrc
+            ? <img src={avatarSrc} alt="avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setAvatarPreview('')} />
+            : <span style={{ color: 'var(--bg-1)', fontSize: '2rem', fontWeight: 800 }}>{initials}</span>}
           <div style={{
-            display: 'flex', gap: '1.75rem',
-            paddingTop: '1rem',
-            borderTop: '1px solid var(--sep-2)',
+            position: 'absolute', bottom: 4, right: 4,
+            width: 28, height: 28, borderRadius: '50%',
+            background: 'var(--text-1)', color: 'var(--bg-1)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            border: '3px solid var(--bg)',
           }}>
-            {([
-              [profile?.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : 'Member', 'Role'],
-              [profile?.created_at ? new Date(profile.created_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—', 'Joined'],
-              [`${completion}%`, 'Profile'],
-            ] as [string, string][]).map(([value, label]) => (
-              <div key={label}>
-                <p style={{
-                  fontWeight: '700', fontSize: '0.95rem',
-                  letterSpacing: 'var(--tracking)',
-                  color: label === 'Profile' && completion < 100 ? 'var(--text-2)' : 'var(--text-1)',
-                  marginBottom: '0.1rem',
-                }}>
-                  {value}
-                </p>
-                <p style={{
-                  fontSize: '0.65rem', color: 'var(--text-3)',
-                  textTransform: 'uppercase', letterSpacing: '0.06em',
-                  fontWeight: '600',
-                }}>
-                  {label}
-                </p>
-              </div>
-            ))}
+            {uploadingAvatar ? <div className="loading-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} /> : <Camera size={12} strokeWidth={2.4} />}
           </div>
+        </button>
+
+        {/* Action row — separate absolute layer above cover */}
+        <div style={{ position: 'absolute', right: 18, bottom: 14, zIndex: 5, display: 'flex', gap: 8 }}>
+          <IconPill onClick={handleShare} ariaLabel="Share profile"><Share2 size={15} strokeWidth={2.2} /></IconPill>
+          <IconPill onClick={() => setShowStatusPicker(true)} ariaLabel="Set vibe"><Zap size={15} strokeWidth={2.2} /></IconPill>
+          {onNavigateToSettings && (
+            <IconPill onClick={onNavigateToSettings} ariaLabel="Settings"><Settings size={15} strokeWidth={2.2} /></IconPill>
+          )}
         </div>
       </div>
 
-      {/* ── Bridge Cards ── */}
-      <div style={{
-        background: 'var(--bg-2)',
-        borderRadius: 'var(--r-xl)',
-        border: '1px solid var(--sep-2)',
-        padding: '1.25rem',
-        boxShadow: 'var(--shadow-sm)',
-      }}>
-        <DigitalCard />
+      {/* ── IDENTITY ── */}
+      <div style={{ padding: '0 18px' }}>
+        <h1 style={{
+          margin: 0, fontSize: '1.6rem', fontWeight: 900,
+          color: 'var(--text-1)', letterSpacing: '-0.02em', lineHeight: 1.15,
+        }}>{profile?.full_name || profile?.username || 'Anonymous'}</h1>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+          {profile?.username && (
+            <span style={{ fontSize: '0.88rem', color: 'var(--text-3)', fontWeight: 600 }}>@{profile.username}</span>
+          )}
+          {profile?.alias_name && (
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-2)', background: 'var(--bg-3)', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>
+              ~{profile.alias_name}
+            </span>
+          )}
+          {profile?.role && profile.role !== 'student' && (
+            <span style={{ fontSize: '0.7rem', color: 'var(--bg-1)', background: 'var(--text-1)', padding: '2px 8px', borderRadius: 999, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+              {profile.role}
+            </span>
+          )}
+        </div>
+
+        {/* Status pill */}
+        {(profile?.status || profile?.status_emoji) && (
+          <button
+            onClick={() => setShowStatusPicker(true)}
+            style={{
+              marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6,
+              padding: '5px 12px', borderRadius: 999,
+              border: '1px solid var(--sep-2)', background: 'var(--bg-2)',
+              color: 'var(--text-1)', cursor: 'pointer', fontFamily: 'var(--font)',
+              fontSize: '0.82rem', fontWeight: 600,
+            }}
+          >
+            {profile.status_emoji && <span>{profile.status_emoji}</span>}
+            {profile.status && <span>{profile.status}</span>}
+          </button>
+        )}
+
+        {/* Bio */}
+        <div style={{ marginTop: 14 }}>
+          <AnimatePresence mode="wait">
+            {editingBio ? (
+              <motion.div key="ed" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                <textarea
+                  value={bioDraft}
+                  onChange={e => setBioDraft(e.target.value.slice(0, 160))}
+                  rows={3} autoFocus
+                  placeholder="One line about you…"
+                  style={{
+                    width: '100%', background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+                    borderRadius: 'var(--r-lg)', padding: '10px 12px', resize: 'none', outline: 'none',
+                    fontSize: '0.92rem', color: 'var(--text-1)', fontFamily: 'var(--font)',
+                    lineHeight: 1.5, boxSizing: 'border-box',
+                  }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-3)' }}>{bioDraft.length}/160</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button onClick={() => { setEditingBio(false); setBioDraft(profile?.bio ?? '') }} style={ghostBtn}><X size={13} /> Cancel</button>
+                    <button onClick={saveBio} disabled={savingBio} style={primaryBtn(savingBio)}><Check size={13} /> Save</button>
+                  </div>
+                </div>
+              </motion.div>
+            ) : profile?.bio ? (
+              <motion.p key="vw" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                onClick={() => setEditingBio(true)} title="Tap to edit"
+                style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-2)', lineHeight: 1.55, cursor: 'text' }}
+              >{profile.bio}</motion.p>
+            ) : (
+              <motion.button key="add" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                onClick={() => setEditingBio(true)}
+                style={{
+                  background: 'transparent', border: '1px dashed var(--sep)', borderRadius: 'var(--r-lg)',
+                  padding: '10px 14px', color: 'var(--text-3)', fontFamily: 'var(--font)', fontSize: '0.88rem',
+                  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600,
+                }}
+              ><Edit3 size={13} strokeWidth={2.2} /> Add a bio</motion.button>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Website */}
+        {profile?.website && (
+          <a href={profile.website} target="_blank" rel="noopener noreferrer"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 10, color: 'var(--chat-out, #2563EB)', fontSize: '0.85rem', textDecoration: 'none', fontWeight: 600 }}
+          >
+            <Globe size={13} strokeWidth={2.2} />{profile.website.replace(/^https?:\/\//, '')}
+          </a>
+        )}
+
+        {/* Completion bar (only if < 100) */}
+        {completion < 100 && (
+          <div style={{ marginTop: 16, background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)', padding: '10px 12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-2)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>Profile · {completion}%</span>
+              <button onClick={onNavigateToSettings} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent, var(--text-1))', fontSize: '0.72rem', fontWeight: 700 }}>Complete →</button>
+            </div>
+            <div style={{ height: 4, borderRadius: 99, background: 'var(--bg-3)', overflow: 'hidden' }}>
+              <div style={{ width: `${completion}%`, height: '100%', background: 'var(--text-1)', transition: 'width 0.5s ease' }} />
+            </div>
+          </div>
+        )}
+
+        {/* ── STAT STRIP ── */}
+        <div style={{
+          display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1,
+          marginTop: 18, background: 'var(--sep-2)',
+          borderRadius: 'var(--r-lg)', overflow: 'hidden',
+          border: '1px solid var(--sep-2)',
+        }}>
+          <Stat icon={<MessageSquare size={15} strokeWidth={2.2} />} label="Posts"       value={postCount} onClick={() => setTab('posts')} />
+          <Stat icon={<Users size={15} strokeWidth={2.2} />}          label="Connections" value={connectionCount} onClick={() => setShowConnections(true)} />
+          <Stat icon={<Coffee size={15} strokeWidth={2.2} />}         label="Visits"      value={visitCount} onClick={() => onNavigate?.('cafes')} />
+          <Stat icon={<StampIcon size={15} strokeWidth={2.2} />}      label="Stamps"      value={mineStamps.length} onClick={() => setTab('stamps')} />
+        </div>
+
+        {/* ── TABS ── */}
+        <div style={{ marginTop: 22, display: 'flex', gap: 4, background: 'var(--bg-2)', padding: 3, borderRadius: 999, border: '1px solid var(--sep-2)' }}>
+          {(['stamps','posts','cards'] as const).map(t => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              style={{
+                flex: 1, minHeight: 44, padding: '0 10px', borderRadius: 999, border: 'none',
+                background: tab === t ? 'var(--text-1)' : 'transparent',
+                color: tab === t ? 'var(--bg-1)' : 'var(--text-2)',
+                fontFamily: 'var(--font)', fontSize: '0.82rem', fontWeight: 700,
+                cursor: 'pointer', textTransform: 'capitalize',
+              }}
+            >{t}</button>
+          ))}
+        </div>
+
+        {/* ── TAB BODY ── */}
+        <div style={{ marginTop: 14 }}>
+          {tab === 'stamps' && (
+            mineStamps.length === 0 ? (
+              <EmptyBox icon={<Bookmark size={28} strokeWidth={1.5} />}
+                title="No stamps yet"
+                hint="Build one from the chat composer or save stamps friends send you."
+              />
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14, justifyItems: 'center' }}>
+                {mineStamps.slice(0, 10).map(r => (
+                  <ChatStampCard key={r.id} stamp={toSoulStamp(r)} size="sm" />
+                ))}
+              </div>
+            )
+          )}
+
+          {tab === 'posts' && (
+            recentPosts.length === 0 ? (
+              <EmptyBox icon={<Hash size={28} strokeWidth={1.5} />}
+                title="No posts yet"
+                hint="Tap the + button in the feed to share your first thought."
+              />
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                {recentPosts.map(p => (
+                  <button key={p.id}
+                    onClick={() => setOpenPost(p)}
+                    style={{
+                      aspectRatio: '1/1', background: 'var(--bg-2)', borderRadius: 6,
+                      overflow: 'hidden', position: 'relative', border: '1px solid var(--sep-2)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 10,
+                      cursor: 'pointer', fontFamily: 'var(--font)',
+                    }}>
+                    {p.media_url
+                      ? <img src={p.media_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      : <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-1)', lineHeight: 1.35, fontWeight: 500, display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical', overflow: 'hidden', textAlign: 'left' }}>{p.content}</p>}
+                    {p.score > 0 && (
+                      <span style={{
+                        position: 'absolute', top: 4, right: 4,
+                        background: 'rgba(0,0,0,0.65)', color: '#fff',
+                        fontSize: '0.6rem', fontWeight: 800, padding: '2px 6px', borderRadius: 999,
+                        display: 'inline-flex', alignItems: 'center', gap: 2,
+                      }}><Heart size={9} strokeWidth={2.5} fill="#fff" /> {p.score}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )
+          )}
+
+          {tab === 'cards' && (
+            <div style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: 14 }}>
+              <DigitalCard />
+            </div>
+          )}
+        </div>
       </div>
 
       <AnimatePresence>
@@ -600,7 +451,395 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings }) => {
             currentEmoji={profile?.status_emoji}
           />
         )}
+        {openPost && (
+          <PostDetailModal post={openPost} onClose={() => setOpenPost(null)}
+            authorName={profile?.full_name || profile?.username || 'You'}
+            authorAvatar={avatarSrc}
+            onOpenInFeed={() => { setOpenPost(null); onNavigate?.('global', { focusPostId: openPost.id }) }}
+          />
+        )}
+        {showConnections && user && (
+          <ConnectionsModal
+            userId={user.id}
+            onClose={() => setShowConnections(false)}
+            onOpenChat={async (otherId) => {
+              setShowConnections(false)
+              const { data } = await supabase
+                .from('conversation_members')
+                .select('conversation_id')
+                .eq('user_id', otherId)
+                .in('conversation_id',
+                  supabase.from('conversation_members').select('conversation_id').eq('user_id', user.id) as any
+                )
+              if (data?.length) onNavigate?.('chats', { conversationId: data[0].conversation_id })
+              else onNavigate?.('chats')
+            }}
+          />
+        )}
       </AnimatePresence>
+    </motion.div>
+  )
+}
+
+// ── Subcomponents ─────────────────────────────────────────────
+const IconPill: React.FC<{ onClick: () => void; ariaLabel: string; children: React.ReactNode }> = ({ onClick, ariaLabel, children }) => (
+  <button
+    onClick={onClick} aria-label={ariaLabel}
+    style={{
+      width: 44, height: 44, borderRadius: '50%',
+      background: 'rgba(0,0,0,0.55)', color: '#fff',
+      backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
+      border: '1px solid rgba(255,255,255,0.18)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      cursor: 'pointer', padding: 0,
+    }}
+  >{children}</button>
+)
+
+const Stat: React.FC<{ icon: React.ReactNode; label: string; value: number | null; onClick?: () => void }> =
+  ({ icon, label, value, onClick }) => (
+  <button onClick={onClick} disabled={!onClick} style={{
+    background: 'var(--bg-2)', border: 'none', padding: '12px 8px',
+    cursor: onClick ? 'pointer' : 'default',
+    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
+    fontFamily: 'var(--font)',
+  }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-3)' }}>
+      {icon}
+      <span style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{label}</span>
+    </span>
+    <span style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-1)', letterSpacing: '-0.01em' }}>
+      {value == null ? '—' : value}
+    </span>
+  </button>
+)
+
+const EmptyBox: React.FC<{ icon: React.ReactNode; title: string; hint: string }> = ({ icon, title, hint }) => (
+  <div style={{
+    border: '2px dashed var(--sep-2)', borderRadius: 'var(--r-xl)',
+    padding: '2.25rem 1.5rem', textAlign: 'center', color: 'var(--text-3)',
+    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
+  }}>
+    {icon}
+    <p style={{ margin: 0, fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-1)' }}>{title}</p>
+    <p style={{ margin: 0, fontSize: '0.82rem', maxWidth: 280 }}>{hint}</p>
+  </div>
+)
+
+const ghostBtn: React.CSSProperties = {
+  minHeight: 44, padding: '0 1rem', background: 'transparent',
+  border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)', cursor: 'pointer',
+  color: 'var(--text-2)', fontFamily: 'var(--font)', fontSize: '0.82rem', fontWeight: 600,
+  display: 'inline-flex', alignItems: 'center', gap: 6,
+}
+const primaryBtn = (busy: boolean): React.CSSProperties => ({
+  minHeight: 44, padding: '0 1rem',
+  background: 'var(--text-1)', color: 'var(--bg-1)',
+  border: 'none', borderRadius: 'var(--r-lg)',
+  cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.65 : 1,
+  fontFamily: 'var(--font)', fontSize: '0.82rem', fontWeight: 700,
+  display: 'inline-flex', alignItems: 'center', gap: 6,
+})
+
+// ── Post Detail Modal ────────────────────────────────────────
+const PostDetailModal: React.FC<{
+  post: PostRow
+  authorName: string
+  authorAvatar?: string | null
+  onClose: () => void
+  onOpenInFeed: () => void
+}> = ({ post, authorName, authorAvatar, onClose, onOpenInFeed }) => {
+  const when = useMemo(() => {
+    const d = new Date(post.created_at)
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  }, [post.created_at])
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 300,
+        background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18,
+      }}
+    >
+      <motion.div
+        initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }}
+        transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: 520, maxHeight: '88vh', overflow: 'hidden',
+          background: 'var(--bg)', borderRadius: 'var(--r-xl)',
+          boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
+          display: 'flex', flexDirection: 'column',
+        }}
+      >
+        {/* header */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid var(--sep-2)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{
+              width: 34, height: 34, borderRadius: '50%', overflow: 'hidden',
+              background: authorAvatar ? '#000' : 'var(--text-1)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--bg-1)', fontWeight: 800,
+            }}>
+              {authorAvatar
+                ? <img src={authorAvatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                : authorName.slice(0, 1).toUpperCase()}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-1)' }}>{authorName}</span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-3)' }}>{when}</span>
+            </div>
+          </div>
+          <button onClick={onClose} aria-label="Close" style={{
+            width: 44, height: 44, borderRadius: '50%', border: 'none',
+            background: 'var(--bg-2)', color: 'var(--text-1)', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}><X size={18} /></button>
+        </div>
+
+        {/* body */}
+        <div style={{ overflow: 'auto', padding: '14px 16px', flex: 1 }}>
+          {post.media_url && (
+            <div style={{ marginBottom: 12, borderRadius: 'var(--r-lg)', overflow: 'hidden', background: '#000' }}>
+              {post.media_type?.startsWith('video') ? (
+                <video src={post.media_url} controls style={{ width: '100%', display: 'block' }} />
+              ) : (
+                <img src={post.media_url} alt="" style={{ width: '100%', display: 'block' }} />
+              )}
+            </div>
+          )}
+          {post.content && (
+            <p style={{ margin: 0, fontSize: '0.96rem', color: 'var(--text-1)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+              {post.content}
+            </p>
+          )}
+        </div>
+
+        {/* footer */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderTop: '1px solid var(--sep-2)' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-2)', fontSize: '0.82rem', fontWeight: 600 }}>
+            <Heart size={14} strokeWidth={2.2} /> {post.score}
+          </span>
+          <button onClick={onOpenInFeed} style={{
+            minHeight: 44, background: 'var(--text-1)', color: 'var(--bg-1)', border: 'none',
+            padding: '0 16px', borderRadius: 999, cursor: 'pointer',
+            fontFamily: 'var(--font)', fontSize: '0.82rem', fontWeight: 700,
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+          }}>
+            <MessageCircle size={13} strokeWidth={2.2} /> Open in feed
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+// ── Connections Modal ────────────────────────────────────────
+interface ConnRow {
+  id: string
+  username: string | null
+  full_name: string | null
+  avatar_url: string | null
+  alias_name: string | null
+}
+
+const ConnectionsModal: React.FC<{
+  userId: string
+  onClose: () => void
+  onOpenChat: (otherUserId: string) => void | Promise<void>
+}> = ({ userId, onClose, onOpenChat }) => {
+  const [rows, setRows]       = useState<ConnRow[] | null>(null)
+  const [q, setQ]             = useState('')
+  const [tab, setTab]         = useState<'all' | 'mutual'>('all')
+  const [mutualIds, setMutualIds] = useState<Set<string> | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const { data: conns } = await supabase
+        .from('connections')
+        .select('requester_id, receiver_id, status')
+        .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
+        .eq('status', 'connected')
+
+      const otherIds = (conns ?? [])
+        .map(c => (c.requester_id === userId ? c.receiver_id : c.requester_id))
+        .filter(Boolean) as string[]
+
+      if (!otherIds.length) { if (!cancelled) { setRows([]); setMutualIds(new Set()) } ; return }
+
+      const { data: users } = await supabase
+        .from('users')
+        .select('id, username, full_name, avatar_url, alias_name')
+        .in('id', otherIds)
+      if (cancelled) return
+      setRows((users as ConnRow[]) ?? [])
+
+      // mutuals = others who are also connected to me through 2nd-degree.
+      // For OWN profile this equals: people connected to my connections, intersected with my own connections.
+      // Compute friends-of-friends count per other to mark "mutual" badge.
+      const { data: fof } = await supabase
+        .from('connections')
+        .select('requester_id, receiver_id')
+        .or(`requester_id.in.(${otherIds.join(',')}),receiver_id.in.(${otherIds.join(',')})`)
+        .eq('status', 'connected')
+      const mySet = new Set(otherIds)
+      const mutuals = new Set<string>()
+      ;(fof ?? []).forEach(row => {
+        const a = row.requester_id, b = row.receiver_id
+        if (a === userId || b === userId) return
+        if (otherIds.includes(a) && mySet.has(b)) mutuals.add(a)
+        if (otherIds.includes(b) && mySet.has(a)) mutuals.add(b)
+      })
+      if (!cancelled) setMutualIds(mutuals)
+    })()
+    return () => { cancelled = true }
+  }, [userId])
+
+  const filtered = useMemo(() => {
+    if (!rows) return []
+    const needle = q.trim().toLowerCase()
+    let out = rows
+    if (tab === 'mutual' && mutualIds) out = out.filter(r => mutualIds.has(r.id))
+    if (needle) out = out.filter(r =>
+      (r.username || '').toLowerCase().includes(needle) ||
+      (r.full_name || '').toLowerCase().includes(needle) ||
+      (r.alias_name || '').toLowerCase().includes(needle)
+    )
+    return out
+  }, [rows, q, tab, mutualIds])
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 300,
+        background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+        display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+      }}
+    >
+      <motion.div
+        initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
+        transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: 560, maxHeight: '88vh',
+          background: 'var(--bg)',
+          borderTopLeftRadius: 24, borderTopRightRadius: 24,
+          display: 'flex', flexDirection: 'column', overflow: 'hidden',
+          boxShadow: '0 -16px 48px rgba(0,0,0,0.4)',
+        }}
+      >
+        {/* grabber */}
+        <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8 }}>
+          <span style={{ width: 36, height: 4, borderRadius: 99, background: 'var(--sep)' }} />
+        </div>
+
+        {/* header */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px 6px' }}>
+          <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-1)' }}>Connections</h3>
+          <button onClick={onClose} aria-label="Close" style={{
+            width: 44, height: 44, borderRadius: '50%', border: 'none',
+            background: 'var(--bg-2)', color: 'var(--text-1)', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}><X size={18} /></button>
+        </div>
+
+        {/* search */}
+        <div style={{ padding: '6px 16px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{
+            flex: 1, display: 'flex', alignItems: 'center', gap: 8,
+            background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+            borderRadius: 999, padding: '8px 12px',
+          }}>
+            <Search size={14} strokeWidth={2.2} color="var(--text-3)" />
+            <input value={q} onChange={(e) => setQ(e.target.value)}
+              placeholder="Search by name or @user"
+              style={{
+                flex: 1, background: 'transparent', border: 'none', outline: 'none',
+                color: 'var(--text-1)', fontFamily: 'var(--font)', fontSize: '0.88rem',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* tabs */}
+        <div style={{ display: 'flex', gap: 4, padding: '0 16px 10px' }}>
+          {(['all', 'mutual'] as const).map(t => {
+            const count = t === 'all'
+              ? (rows?.length ?? 0)
+              : (mutualIds?.size ?? 0)
+            return (
+              <button key={t} onClick={() => setTab(t)} style={{
+                minHeight: 44, padding: '0 14px', borderRadius: 999, border: 'none',
+                background: tab === t ? 'var(--text-1)' : 'var(--bg-2)',
+                color: tab === t ? 'var(--bg-1)' : 'var(--text-2)',
+                fontFamily: 'var(--font)', fontSize: '0.78rem', fontWeight: 700,
+                cursor: 'pointer', textTransform: 'capitalize',
+              }}>
+                {t === 'mutual' ? 'Mutuals' : 'All'} · {count}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* list */}
+        <div style={{ overflow: 'auto', padding: '0 8px 18px', flex: 1 }}>
+          {rows == null ? (
+            <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}>
+              <div className="loading-spinner" />
+            </div>
+          ) : filtered.length === 0 ? (
+            <div style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-3)' }}>
+              {tab === 'mutual' ? 'No mutual connections yet.' : q ? 'No matches.' : 'No connections yet.'}
+            </div>
+          ) : (
+            filtered.map(r => {
+              const isMutual = mutualIds?.has(r.id)
+              return (
+                <button key={r.id} onClick={() => onOpenChat(r.id)} style={{
+                  width: '100%', display: 'flex', alignItems: 'center', gap: 12,
+                  padding: '10px 12px', borderRadius: 'var(--r-lg)',
+                  background: 'transparent', border: 'none', cursor: 'pointer',
+                  fontFamily: 'var(--font)', textAlign: 'left',
+                }}>
+                  <div style={{
+                    width: 44, height: 44, borderRadius: '50%', overflow: 'hidden', flexShrink: 0,
+                    background: r.avatar_url ? '#000' : 'var(--text-1)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    color: 'var(--bg-1)', fontWeight: 800, fontSize: '0.95rem',
+                  }}>
+                    {r.avatar_url
+                      ? <img src={r.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      : (r.username || r.full_name || '?').slice(0, 1).toUpperCase()}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-1)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {r.full_name || r.username || 'User'}
+                      </span>
+                      {isMutual && (
+                        <span style={{
+                          fontSize: '0.6rem', fontWeight: 800, color: 'var(--text-2)',
+                          background: 'var(--bg-3)', padding: '2px 6px', borderRadius: 999,
+                          letterSpacing: '0.05em', textTransform: 'uppercase',
+                          border: '1px solid var(--sep-2)',
+                        }}>Mutual</span>
+                      )}
+                    </div>
+                    {r.username && (
+                      <span style={{ fontSize: '0.76rem', color: 'var(--text-3)' }}>@{r.username}</span>
+                    )}
+                  </div>
+                  <MessageCircle size={16} strokeWidth={2} color="var(--text-3)" />
+                </button>
+              )
+            })
+          )}
+        </div>
+      </motion.div>
     </motion.div>
   )
 }

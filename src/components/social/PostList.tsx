@@ -16,7 +16,7 @@ interface Post {
   id: string; content: string; media_url: string | null
   media_type: 'image' | 'video' | null; is_anonymous: boolean
   alias_name: string | null; created_at: string; user_id: string | null
-  campus_id: string | null; campuses?: { name: string }; users: { username: string }
+  campus_id: string | null; campuses?: { name: string }; users: { username: string; avatar_url?: string | null }
   _optimistic?: boolean
   post_type?: 'post' | 'poll' | 'capsule' | 'confession'
   publish_at?: string | null
@@ -34,19 +34,15 @@ interface PostListProps {
   onCreatePost?: () => void
 }
 
-const AVATAR_GRADIENTS = [
-  'linear-gradient(135deg,#667eea,#764ba2)',
-  'linear-gradient(135deg,#f093fb,#f5576c)',
-  'linear-gradient(135deg,#4facfe,#00f2fe)',
-  'linear-gradient(135deg,#43e97b,#38f9d7)',
-  'linear-gradient(135deg,#fa709a,#fee140)',
-  'linear-gradient(135deg,#a18cd1,#fbc2eb)',
+const INK_PALETTE = [
+  '#1F2937', '#374151', '#0F172A', '#1E293B',
+  '#27272A', '#3F3F46', '#1C1917', '#292524',
 ]
 
-function avatarGradient(u: string) {
+function avatarBg(u: string) {
   let h = 0
   for (let i = 0; i < u.length; i++) { h = ((h << 5) - h) + u.charCodeAt(i); h |= 0 }
-  return AVATAR_GRADIENTS[Math.abs(h) % AVATAR_GRADIENTS.length]
+  return INK_PALETTE[Math.abs(h) % INK_PALETTE.length]
 }
 
 function relativeTime(d: string) {
@@ -203,14 +199,14 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
 
     const [usersRes, campusesRes] = await Promise.all([
       userIds.length
-        ? supabase.from('users').select('id, username').in('id', userIds)
+        ? supabase.from('users').select('id, username, avatar_url').in('id', userIds)
         : Promise.resolve({ data: [], error: null } as any),
       campusIds.length
         ? supabase.from('campuses').select('id, name').in('id', campusIds)
         : Promise.resolve({ data: [], error: null } as any),
     ])
 
-    const userMap = new Map<string, { username: string }>((usersRes.data ?? []).map((u: any) => [u.id, { username: u.username }]))
+    const userMap = new Map<string, { username: string; avatar_url?: string | null }>((usersRes.data ?? []).map((u: any) => [u.id, { username: u.username, avatar_url: u.avatar_url }]))
     const campusMap = new Map<string, { name: string }>((campusesRes.data ?? []).map((c: any) => [c.id, { name: c.name }]))
 
     return rows.map(post => ({
@@ -489,7 +485,8 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
             if (capsuleLocked && !isOwnPost) return null
 
             const displayName = post.is_anonymous ? (post.alias_name || 'Anonymous') : (post.users?.username || 'Unknown')
-            const gradient = post.is_anonymous ? null : avatarGradient(post.users?.username || 'U')
+            const avatarUrl = post.is_anonymous ? null : (post.users?.avatar_url || null)
+            const avatarFallbackBg = post.is_anonymous ? null : avatarBg(post.users?.username || 'U')
             const likeData = likes[post.id] ?? { count: 0, liked: false }
 
             return (
@@ -522,17 +519,21 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
                   ) : (
                     <div style={{
                       width: 40, height: 40, borderRadius: '50%',
-                      background: gradient!,
+                      background: avatarUrl ? '#000' : avatarFallbackBg!,
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      flexShrink: 0,
+                      flexShrink: 0, overflow: 'hidden',
                     }}>
-                      <span style={{
-                        color: '#fff', fontWeight: '700', fontSize: '0.875rem',
-                        letterSpacing: '-0.01em', userSelect: 'none',
-                        fontFamily: 'var(--font)',
-                      }}>
-                        {displayName.slice(0, 2).toUpperCase()}
-                      </span>
+                      {avatarUrl ? (
+                        <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <span style={{
+                          color: '#fff', fontWeight: '700', fontSize: '0.875rem',
+                          letterSpacing: '-0.01em', userSelect: 'none',
+                          fontFamily: 'var(--font)',
+                        }}>
+                          {displayName.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>

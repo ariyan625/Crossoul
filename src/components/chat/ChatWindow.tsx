@@ -1,15 +1,24 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Send, Paperclip, ChevronLeft, AlertCircle, Smile, Mic, X, Palette, Image as ImageIcon, Reply, Trash2, CheckSquare, Square } from 'lucide-react'
+import { Send, Paperclip, ChevronLeft, AlertCircle, Smile, Mic, X, Image as ImageIcon, Reply, Trash2, CheckSquare, Square, Copy, Forward, Clock, Search, ArrowDown } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../shared/Toast'
 import { getCached, setCached } from '../../hooks/useCache'
 import { compressImage } from '../../lib/imageCompression'
 import { messagePop } from '../../lib/motion'
 import ProgressiveImage from '../shared/ProgressiveImage'
 import { isEmojiOnly, getFirstEmoji, triggerEffect } from '../../hooks/useEmojiEffects'
+import { EmojiText, TelegramEmoji } from '../emoji/TelegramEmoji'
 import { track } from '../../lib/analytics'
 import { appEvents } from '../../events'
+import { CHAT_PREF_CHANGED_EVENT, DEFAULT_GLOBAL_CHAT_PREFS, getGlobalChatPrefs } from '../../lib/chatPreferences'
+import SoulStampPicker from '../memes/SoulStampPicker'
+import ChatStampCard from '../memes/ChatStampCard'
+import { useCommunityStamp, toSoulStamp, isStampSaved, toggleSavedStamp } from '../../hooks/useCommunityStamps'
+import { BookmarkPlus, BookmarkCheck } from 'lucide-react'
+import type { StampFontKey } from '../../lib/soulStamps'
+import { isStampMessage, parseStampMessage } from '../../lib/soulStamps'
 
 type MsgStatus = 'sending' | 'sent' | 'failed'
 
@@ -137,7 +146,8 @@ const GRADIENT_ENDS: { id: string; label: string }[] = [
 ]
 
 
-const QUICK_EMOJIS = ['❤️', '😂', '🔥', '👍', '🎉', '😮', '😢', '👀']
+const QUICK_EMOJIS = ['❤️', '😂', '🔥', '👍', '🎉', '😡', '😢', '👀']
+const RECENTS_TAB = -1
 
 const EMOJI_TABS: { icon: string; emojis: string[] }[] = [
   {
@@ -157,6 +167,37 @@ const EMOJI_TABS: { icon: string; emojis: string[] }[] = [
     emojis: ['🍕','🍔','🍟','🌮','🌯','🍜','🍝','🍣','🍱','🍙','🥗','🥘','🍲','🥪','🥨','🧀','🍞','🧇','🥞','🍳','🍩','🍪','🍰','🎂','🧁','🍫','🍬','🍭','🍿','🧋','☕','🍵','🧃','🥤','🍺','🍻','🍾','🥂','🍷','🍸','🍹'],
   },
 ]
+
+const EMOJI_SEARCH_NAMES: Record<string, string> = {
+  '😀': 'grin smile happy face', '😃': 'smile happy', '😄': 'smile laugh happy', '😁': 'grin comedy happy',
+  '😅': 'sweat laugh awkward comedy', '😂': 'laugh tears comedy lol', '🤣': 'rolling laugh comedy rofl',
+  '🥹': 'teary grateful emotional', '😊': 'smile blush happy', '🥰': 'love hearts smiling',
+  '😍': 'love heart eyes crush', '😘': 'kiss love', '🤩': 'star struck wow', '😎': 'cool sunglasses',
+  '🤔': 'thinking hmm', '😏': 'smirk', '😢': 'sad cry tear', '😭': 'sad crying sob',
+  '😤': 'angry frustrated steam', '😠': 'angry mad', '😡': 'angry rage mad', '🤯': 'mind blown',
+  '😳': 'flushed embarrassed', '😮': 'wow surprised', '🤭': 'giggle comedy', '🙄': 'eyeroll',
+  '👍': 'like thumbs up yes', '👎': 'dislike thumbs down no', '👌': 'ok perfect', '✌️': 'peace victory',
+  '🤞': 'fingers crossed luck', '🤝': 'handshake deal', '👏': 'clap applause', '🙌': 'celebrate raised hands',
+  '🙏': 'pray please thanks', '💪': 'strong muscle', '🫶': 'heart hands love', '❤️': 'heart love red',
+  '🧡': 'orange heart love', '💛': 'yellow heart love', '💚': 'green heart love', '💙': 'blue heart love',
+  '💜': 'purple heart love', '🖤': 'black heart love', '🤍': 'white heart love', '💔': 'broken heart sad',
+  '❤️‍🔥': 'heart fire love hot', '💯': 'hundred perfect', '🔥': 'fire hot lit', '✨': 'sparkles magic',
+  '⭐': 'star', '🌟': 'glowing star', '💫': 'dizzy sparkle', '💥': 'boom explosion',
+  '🎉': 'party confetti celebrate', '🎊': 'confetti celebrate', '🏆': 'trophy win', '🎁': 'gift present',
+  '🚀': 'rocket launch', '🌈': 'rainbow', '☀️': 'sun', '🌙': 'moon', '❄️': 'snow cold',
+  '💀': 'skull dead comedy', '🥺': 'pleading sad cute', '☹️': 'frown sad', '💢': 'anger angry',
+}
+
+function getRecentEmojis(): string[] {
+  try { return JSON.parse(localStorage.getItem('cx:recent-emojis') ?? '[]') } catch { return [] }
+}
+
+function rememberEmoji(emoji: string) {
+  try {
+    const next = [emoji, ...getRecentEmojis().filter(e => e !== emoji)].slice(0, 32)
+    localStorage.setItem('cx:recent-emojis', JSON.stringify(next))
+  } catch {}
+}
 
 type QueuedReaction = {
   id: string
@@ -183,25 +224,30 @@ function queueReactionRetry(action: Omit<QueuedReaction, 'id'>) {
 }
 
 function getChatPrefs(conversationId: string): ChatPrefs {
+  const globalPrefs = getGlobalChatPrefs()
   const defaults: ChatPrefs = {
-    theme: 'blue', wallpaper: 'plain', wallpaperFit: 'cover', wallpaperPosition: 'center',
-    bubbleShape: 'round', inColor: '', fontSize: 'md',
-    outGradientEnd: '', tintMode: 'dark', tintOpacity: 0, timestampMode: 'always', vibeMode: false,
+    ...DEFAULT_GLOBAL_CHAT_PREFS,
+    wallpaper: 'plain', wallpaperFit: 'cover', wallpaperPosition: 'center',
   }
   try {
     const stored = JSON.parse(localStorage.getItem(PREF_KEY(conversationId)) ?? '{}')
+    const wallpaperPrefs: Partial<ChatPrefs> = {}
+    if (stored.wallpaper) wallpaperPrefs.wallpaper = stored.wallpaper
+    if (stored.customWallpaper) wallpaperPrefs.customWallpaper = stored.customWallpaper
+    if (stored.wallpaperFit) wallpaperPrefs.wallpaperFit = stored.wallpaperFit
+    if (stored.wallpaperPosition) wallpaperPrefs.wallpaperPosition = stored.wallpaperPosition
     if (typeof stored.wallpaper === 'string' && stored.wallpaper.startsWith('url(')) {
       const match = stored.wallpaper.match(/^url\((.*)\)\s/i)
       return {
         ...defaults,
-        ...stored,
+        ...globalPrefs,
         wallpaper: 'custom',
         customWallpaper: match?.[1] ?? stored.wallpaper.replace(/^url\(|\).*$/g, ''),
       }
     }
-    return { ...defaults, ...stored }
+    return { ...defaults, ...globalPrefs, ...wallpaperPrefs }
   } catch {
-    return defaults
+    return { ...defaults, ...globalPrefs }
   }
 }
 
@@ -263,6 +309,7 @@ function needsSep(curr: Message, prev: Message | undefined) {
 
 const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBack?: () => void }> = ({ conversationId, onBack }) => {
   const { user, profile } = useAuth()
+  const { showToast } = useToast()
   const [messages, setMessages] = useState<Message[]>(() => getCached<Message[]>(CACHE_KEY(conversationId)) ?? [])
   const [draft, setDraft] = useState('')
   const [loading, setLoading] = useState(true)
@@ -277,7 +324,9 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const [typingUsers, setTypingUsers] = useState<string[]>([])
   const [showEmoji, setShowEmoji] = useState(false)
   const [showCustomize, setShowCustomize] = useState(false)
-  const [emojiTab, setEmojiTab] = useState(0)
+  const [emojiTab, setEmojiTab] = useState(RECENTS_TAB)
+  const [emojiQuery, setEmojiQuery] = useState('')
+  const [recentEmojis, setRecentEmojis] = useState<string[]>(() => getRecentEmojis())
   const [contact, setContact] = useState<{ username: string; avatar_url?: string | null }>({ username: 'Chat' })
   const [convMeta, setConvMeta] = useState<{ type: string; name: string | null } | null>(null)
   const [chatPrefs, setChatPrefs] = useState<ChatPrefs>(() => getChatPrefs(conversationId))
@@ -285,7 +334,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const [myReactions, setMyReactions] = useState<Record<string, Set<string>>>({})
   const [activePicker, setActivePicker] = useState<string | null>(null)
   const [visibleTimestamps, setVisibleTimestamps] = useState<Set<string>>(new Set())
-  const [skinTone, setSkinTone] = useState<string>(() => localStorage.getItem('cx:skin-tone') ?? '')
+  const [skinTone, setSkinTone] = useState<string>(() => getGlobalChatPrefs().reactionSkinTone)
   const [stickerPackIdx, setStickerPackIdx] = useState(0)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [wallpaperStaging, setWallpaperStaging] = useState<string | null>(null)
@@ -304,16 +353,21 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const [gifLoading, setGifLoading] = useState(false)
   const [gifOffset, setGifOffset] = useState(0)
   const [gifHasMore, setGifHasMore] = useState(true)
+  const [unreadFromId, setUnreadFromId] = useState<string | null>(null)
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [showJumpLatest, setShowJumpLatest] = useState(false)
   const gifContainerRef = useRef<HTMLDivElement>(null)
 
   const messagesRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const messageNodeRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const wallpaperInputRef = useRef<HTMLInputElement>(null)
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const presenceChannel = useRef<ReturnType<typeof supabase.channel> | null>(null)
+  const emojiEffectChannel = useRef<ReturnType<typeof supabase.channel> | null>(null)
   const seenIds = useRef<Set<string>>(new Set())
   const reactDebounce = useRef<Set<string>>(new Set())
   const pendingReactions = useRef<Set<string>>(new Set())
@@ -324,6 +378,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const didSwipe = useRef(false)
 
   const GIF_TAB = EMOJI_TABS.length + 1
+  const STAMP_TAB = EMOJI_TABS.length + 2
 
   const searchGifs = useCallback(async (q: string, offset = 0) => {
     const key = import.meta.env.VITE_GIPHY_KEY
@@ -386,6 +441,19 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   useEffect(() => {
     setChatPrefs(getChatPrefs(conversationId))
     setShowCustomize(false)
+  }, [conversationId])
+
+  useEffect(() => {
+    const syncGlobalPrefs = () => {
+      setChatPrefs(getChatPrefs(conversationId))
+      setSkinTone(getGlobalChatPrefs().reactionSkinTone)
+    }
+    window.addEventListener(CHAT_PREF_CHANGED_EVENT, syncGlobalPrefs)
+    window.addEventListener('storage', syncGlobalPrefs)
+    return () => {
+      window.removeEventListener(CHAT_PREF_CHANGED_EVENT, syncGlobalPrefs)
+      window.removeEventListener('storage', syncGlobalPrefs)
+    }
   }, [conversationId])
 
 
@@ -464,6 +532,19 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       })
       .subscribe()
 
+    emojiEffectChannel.current = supabase.channel(`emoji-effects:${conversationId}`, {
+      config: { broadcast: { self: false } },
+    })
+    emojiEffectChannel.current
+      .on('broadcast', { event: 'emoji_effect' }, ({ payload }: any) => {
+        if (payload?.senderId === user?.id) return
+        if (typeof payload?.emoji === 'string') {
+          const origin = typeof payload?.messageId === 'string' ? getMessageOrigin(payload.messageId) : undefined
+          triggerEffect(payload.emoji, { origin })
+        }
+      })
+      .subscribe()
+
     // Realtime: read receipts — track when the other person reads my messages
     const readsChannel = supabase
       .channel(`reads:${conversationId}:${user?.id}`)
@@ -494,7 +575,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
             return { ...prev, [message_id]: s }
           })
         }
-        if (user_id !== user?.id) triggerEffect(emoji)
+        if (user_id !== user?.id) triggerEffect(emoji, { origin: getMessageOrigin(message_id) })
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'message_reactions' }, (payload: any) => {
         const { message_id, emoji, user_id } = payload.old
@@ -521,6 +602,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       supabase.removeChannel(reactChannel)
       supabase.removeChannel(readsChannel)
       if (presenceChannel.current) supabase.removeChannel(presenceChannel.current)
+      if (emojiEffectChannel.current) supabase.removeChannel(emojiEffectChannel.current)
       clearTimeout(typingTimeout.current)
     }
   }, [conversationId])
@@ -622,12 +704,6 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       .from('messages').select('*, sender:sender_id ( username, avatar_url )')
       .eq('id', messageId).single()
     if (!error && data) {
-      // Fire emoji effect for received emoji-only messages
-      if (data.content && data.sender_id !== user?.id && isEmojiOnly(data.content)) {
-        const emoji = getFirstEmoji(data.content)
-        if (emoji) triggerEffect(emoji)
-      }
-
       setMessages(prev => {
         const withoutOptimistic = prev.filter(m => {
           if (!m._status) return true
@@ -642,13 +718,22 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       })
       // If this is an incoming message, mark it as read immediately + update sidebar badge
       if (data.sender_id !== user?.id) {
-        markMessagesRead([data.id])
-        supabase.from('conversation_members')
-          .update({ last_read_at: new Date().toISOString() })
-          .eq('conversation_id', conversationId)
-          .eq('user_id', user!.id)
-          .then(() => {})
-        appEvents.emit('conv:read', conversationId)
+        if (isNearBottom()) {
+          markMessagesRead([data.id])
+          supabase.from('conversation_members')
+            .update({ last_read_at: new Date().toISOString() })
+            .eq('conversation_id', conversationId)
+            .eq('user_id', user!.id)
+            .then(() => {})
+          appEvents.emit('conv:read', conversationId)
+        } else {
+          setUnreadFromId(prev => prev ?? data.id)
+          setUnreadCount(prev => prev + 1)
+          setShowJumpLatest(true)
+        }
+        if (data.content && isEmojiOnly(data.content)) {
+          window.setTimeout(() => triggerEffect(data.content, { origin: getMessageOrigin(data.id) }), 80)
+        }
       }
     }
   }
@@ -676,6 +761,8 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
   const handleReact = async (messageId: string, emoji: string) => {
     if (!user) return
+    rememberEmoji(emoji)
+    setRecentEmojis(getRecentEmojis())
     const key = `${messageId}:${emoji}`
     const now = Date.now()
     if (now - lastReactTime.current < 500) return
@@ -704,7 +791,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       return { ...prev, [messageId]: s }
     })
 
-    if (!alreadyReacted) triggerEffect(emoji)
+    if (!alreadyReacted) triggerEffect(emoji, { origin: getMessageOrigin(messageId) })
     setActivePicker(null)
 
     try {
@@ -755,10 +842,12 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   }
   const handlePressEnd = () => clearTimeout(longPressTimer.current)
 
-  const handleBubbleTap = (messageId: string) => {
+  const handleBubbleTap = (messageId: string, content?: string | null) => {
     const now = Date.now()
     if (now - lastTap.current < 300) {
       handleReact(messageId, applyTone('❤️', skinTone))
+    } else if (content && isEmojiOnly(content)) {
+      replayEmojiEffect(messageId, content)
     } else if (chatPrefs.timestampMode === 'tap') {
       setVisibleTimestamps(prev => {
         const next = new Set(prev)
@@ -834,8 +923,10 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
     // Fire emoji effect on send (optimistic — no DB needed)
     if (content && isEmojiOnly(content)) {
+      rememberEmoji(content)
+      setRecentEmojis(getRecentEmojis())
       const emoji = getFirstEmoji(content)
-      if (emoji) triggerEffect(emoji)
+      if (emoji) triggerEffect(emoji, { origin: { x: 72, y: 86 } })
     }
 
 
@@ -881,6 +972,45 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
     if (forEveryone) {
       await supabase.from('messages').delete().eq('id', msgId).eq('sender_id', user!.id)
     }
+  }
+
+  const plainMessageText = (msg: Message) =>
+    msg.media_url ? 'Media' : (msg.content ?? '').replace(/^\[↩[^\]]*\]\n?/, '')
+
+  const copyMessage = async (msg: Message) => {
+    setActivePicker(null)
+    const text = plainMessageText(msg)
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      showToast('Copied', 'success')
+    } catch { showToast('Copy failed', 'error') }
+  }
+
+  const forwardMessage = async (msg: Message) => {
+    setActivePicker(null)
+    const text = plainMessageText(msg)
+    if (!text) return
+    if (navigator.share) {
+      try { await navigator.share({ text }) } catch { /* user cancelled */ }
+    } else {
+      try {
+        await navigator.clipboard.writeText(text)
+        showToast('Copied to clipboard', 'success')
+      } catch { showToast('Forward failed', 'error') }
+    }
+  }
+
+  const startReply = (msg: Message) => {
+    setActivePicker(null)
+    setReplyTo(msg)
+    textareaRef.current?.focus()
+  }
+
+  const startSelectFromPicker = (msgId: string) => {
+    setActivePicker(null)
+    setSelectMode(true)
+    setSelectedMsgs(new Set([msgId]))
   }
 
   const deleteBulk = async () => {
@@ -984,9 +1114,36 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
   const scrollToBottom = (instant?: boolean) => {
     bottomRef.current?.scrollIntoView({ behavior: instant ? 'instant' as ScrollBehavior : 'smooth', block: 'end' })
+    setUnreadFromId(null)
+    setUnreadCount(0)
+    setShowJumpLatest(false)
+    if (messages.length) {
+      markMessagesRead(messages.filter(m => m.sender_id !== user?.id).map(m => m.id))
+    }
+  }
+
+  const getMessageOrigin = (messageId: string) => {
+    const rect = messageNodeRefs.current[messageId]?.getBoundingClientRect()
+    if (!rect) return undefined
+    return {
+      x: Math.max(6, Math.min(94, ((rect.left + rect.width / 2) / window.innerWidth) * 100)),
+      y: Math.max(8, Math.min(92, ((rect.top + rect.height / 2) / window.innerHeight) * 100)),
+    }
+  }
+
+  const replayEmojiEffect = (messageId: string, content: string) => {
+    const origin = getMessageOrigin(messageId)
+    triggerEffect(content, { origin })
+    emojiEffectChannel.current?.send({
+      type: 'broadcast',
+      event: 'emoji_effect',
+      payload: { emoji: content, messageId, senderId: user?.id, sentAt: Date.now() },
+    })
   }
 
   const insertEmoji = (emoji: string) => {
+    rememberEmoji(emoji)
+    setRecentEmojis(getRecentEmojis())
     setDraft(prev => prev + emoji)
     setTimeout(autoResize, 0)
   }
@@ -1020,6 +1177,24 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       return newPrefs
     })
   }
+
+  const allEmojis = EMOJI_TABS.flatMap(tab => tab.emojis)
+  const emojiSearchResults = emojiQuery.trim()
+    ? allEmojis.filter(emoji => {
+        const q = emojiQuery.trim().toLowerCase()
+        return emoji.includes(q) || (EMOJI_SEARCH_NAMES[emoji] ?? '').includes(q)
+      })
+    : []
+  const activeEmojiGrid = emojiQuery.trim()
+    ? emojiSearchResults
+    : emojiTab === RECENTS_TAB
+      ? recentEmojis
+      : EMOJI_TABS[emojiTab]?.emojis ?? []
+  const emojiPanelHeight =
+    emojiTab === GIF_TAB || emojiTab === STAMP_TAB ? 360
+    : emojiTab === EMOJI_TABS.length ? 260
+    : 304
+
   const handleCustomWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -1124,7 +1299,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         </button>
         <button
           type="button"
-          aria-label="Customize chat"
+          aria-label="Change chat wallpaper"
           onClick={() => { setShowCustomize(v => !v); setShowEmoji(false) }}
           style={{
             width: 36, height: 36, borderRadius: '50%',
@@ -1135,7 +1310,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
             cursor: 'pointer', flexShrink: 0,
           }}
         >
-          <Palette size={17} strokeWidth={2} />
+          <ImageIcon size={17} strokeWidth={2} />
         </button>
       </div>
 
@@ -1166,22 +1341,14 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-              <p style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-1)' }}>Chat style</p>
+              <p style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-1)' }}>Wallpaper</p>
               <button onClick={() => setShowCustomize(false)} style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', display: 'flex' }}>
                 <X size={16} />
               </button>
             </div>
-            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem' }}>Theme</p>
-            <div style={{ display: 'flex', gap: '0.55rem', overflowX: 'auto', paddingBottom: '0.75rem' }}>
-              {CHAT_THEMES.map(theme => (
-                <button key={theme.id} type="button" onClick={() => updatePrefs({ theme: theme.id })} aria-label={`Use ${theme.name} theme`} style={{
-                  width: 42, height: 42, borderRadius: '50%', background: theme.preview,
-                  border: chatPrefs.theme === theme.id ? '3px solid var(--text-1)' : '2px solid var(--sep-2)',
-                  cursor: 'pointer', flexShrink: 0, boxShadow: chatPrefs.theme === theme.id ? '0 0 0 3px var(--bg)' : 'none',
-                }} />
-              ))}
-            </div>
-            <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem' }}>Wallpaper</p>
+            <p style={{ fontSize: '0.74rem', color: 'var(--text-3)', lineHeight: 1.5, marginBottom: '0.75rem' }}>
+              Chat style, emoji packs, reactions, and timestamps are now in Settings.
+            </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '0.55rem' }}>
               {CHAT_WALLPAPERS.map(wallpaper => (
                 <button key={wallpaper.id} type="button" onClick={() => updatePrefs({ wallpaper: wallpaper.id })} aria-label={`Use ${wallpaper.name} wallpaper`} style={{
@@ -1242,6 +1409,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 )}
               </div>
             )}
+            <div style={{ display: 'none' }}>
             {/* ── Bubble Shape ── */}
             <p style={{ fontSize: '0.68rem', color: 'var(--text-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '0.8rem', marginBottom: '0.45rem' }}>Bubble shape</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.4rem' }}>
@@ -1426,7 +1594,6 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
               {SKIN_TONE_MODS.map(tone => (
                 <button key={tone} type="button"
                   onClick={() => { setSkinTone(tone); localStorage.setItem('cx:skin-tone', tone) }}
-                  className="native-emoji"
                   style={{
                     width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', flexShrink: 0,
                     fontSize: '1.25rem', lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -1434,7 +1601,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     boxShadow: skinTone === tone ? '0 0 0 3px var(--bg)' : 'none',
                   }}
                   aria-label={`Skin tone ${tone}`}
-                >{'👍' + tone}</button>
+                ><TelegramEmoji emoji={'👍' + tone} size={22} className="telegram-emoji-btn" /></button>
               ))}
             </div>
 
@@ -1482,6 +1649,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
               </>
             )}
 
+            </div>
             <input ref={wallpaperInputRef} type="file" accept="image/*" onChange={handleCustomWallpaper} style={{ display: 'none' }} />
           </motion.div>
         )}
@@ -1508,6 +1676,16 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         )}
         <div
           ref={messagesRef}
+          onScroll={() => {
+            const near = isNearBottom()
+            setShowJumpLatest(!near)
+            if (near && unreadCount > 0) {
+              setUnreadFromId(null)
+              setUnreadCount(0)
+              markMessagesRead(messages.filter(m => m.sender_id !== user?.id).map(m => m.id))
+              appEvents.emit('conv:read', conversationId)
+            }
+          }}
           onClick={() => {
             if (showEmoji) { setShowEmoji(false); textareaRef.current?.focus() }
             if (activePicker) setActivePicker(null)
@@ -1543,7 +1721,8 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
             const m = msg.content.match(/^\[↩[^:]*:([^\]]*)\]\n?/)
             if (m) { replyPreview = { excerpt: m[1] }; displayContent = msg.content.slice(m[0].length) }
           }
-          const msgIsEmojiOnly = !!displayContent && isEmojiOnly(displayContent)
+          const stampPayload = displayContent && isStampMessage(displayContent) ? parseStampMessage(displayContent) : null
+          const msgIsEmojiOnly = !stampPayload && !!displayContent && isEmojiOnly(displayContent)
 
           const br = getBubbleRadius(chatPrefs.bubbleShape, isMe, isLast)
 
@@ -1562,6 +1741,20 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                   }}>
                     {formatDateSep(msg.created_at)}
                   </span>
+                </div>
+              )}
+
+              {unreadFromId === msg.id && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', margin: '0.6rem 0 0.75rem' }}>
+                  <div style={{ height: 1, flex: 1, background: 'var(--chat-out, #2563EB)', opacity: 0.45 }} />
+                  <span style={{
+                    fontSize: '0.68rem', fontWeight: 800, color: 'var(--chat-out, #2563EB)',
+                    background: 'var(--bg-2)', border: '1px solid rgba(37,99,235,0.35)',
+                    borderRadius: 99, padding: '0.22rem 0.6rem', letterSpacing: '0.02em',
+                  }}>
+                    {unreadCount > 1 ? `${unreadCount} new messages` : 'New message'}
+                  </span>
+                  <div style={{ height: 1, flex: 1, background: 'var(--chat-out, #2563EB)', opacity: 0.45 }} />
                 </div>
               )}
 
@@ -1631,34 +1824,52 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     {activePicker === msg.id && (
                       <motion.div
                         className="reaction-picker"
-                        initial={{ opacity: 0, scale: 0.8, x: '-50%', y: 4 }}
-                        animate={{ opacity: 1, scale: 1, x: '-50%', y: 0 }}
-                        exit={{ opacity: 0, scale: 0.8, x: '-50%', y: 4 }}
+                        initial={{ opacity: 0, scale: 0.8, y: 4 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.8, y: 4 }}
                         transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
                         onClick={e => e.stopPropagation()}
+                        style={isMe ? { right: 0, flexDirection: 'column' } : { left: 0, flexDirection: 'column' }}
                       >
-                        {QUICK_EMOJIS.map(e => (
-                          <motion.button
-                            key={e}
-                            type="button"
-                            whileTap={{ scale: 0.9 }}
-                            onClick={() => handleReact(msg.id, applyTone(e, skinTone))}
-                            className={`reaction-picker-btn native-emoji${myReactions[msg.id]?.has(e) ? ' reacted' : ''}`}
-                          >
-                            {e}
-                          </motion.button>
-                        ))}
-                        <div style={{ width: 1, background: 'var(--sep-2)', margin: '4px 2px', alignSelf: 'stretch' }} />
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.9 }}
-                          onClick={() => deleteMessage(msg.id, isMe)}
-                          className="reaction-picker-btn"
-                          style={{ color: 'var(--red)' }}
-                          title={isMe ? 'Delete for everyone' : 'Delete for me'}
-                        >
-                          <Trash2 size={15} strokeWidth={2} />
-                        </motion.button>
+                        <div style={{ display: 'flex', gap: 2, minWidth: 0, maxWidth: '100%', overflowX: 'auto', scrollbarWidth: 'none' }}>
+                          {QUICK_EMOJIS.map(e => (
+                            <motion.button
+                              key={e}
+                              type="button"
+                              whileTap={{ scale: 0.9 }}
+                              onClick={() => handleReact(msg.id, applyTone(e, skinTone))}
+                              className={`reaction-picker-btn${myReactions[msg.id]?.has(e) ? ' reacted' : ''}`}
+                            >
+                              <TelegramEmoji emoji={e} size={26} className="telegram-emoji-btn" />
+                            </motion.button>
+                          ))}
+                        </div>
+                        <div style={{ height: 1, background: 'var(--sep-2)', alignSelf: 'stretch', margin: '2px 0' }} />
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(42px, 1fr))', gap: 2, width: '100%' }}>
+                          {[
+                            { label: 'Reply', icon: <Reply size={14} />, action: () => startReply(msg) },
+                            { label: 'Copy', icon: <Copy size={14} />, action: () => copyMessage(msg) },
+                            { label: 'Forward', icon: <Forward size={14} />, action: () => forwardMessage(msg) },
+                            { label: 'Select', icon: <CheckSquare size={14} />, action: () => startSelectFromPicker(msg.id) },
+                            { label: 'Delete', icon: <Trash2 size={14} />, action: () => deleteMessage(msg.id, isMe), danger: true },
+                          ].map(action => (
+                            <button
+                              key={action.label}
+                              type="button"
+                              onClick={action.action}
+                              style={{
+                                minHeight: 38, border: 'none', borderRadius: 12, background: 'transparent',
+                                color: action.danger ? 'var(--red)' : 'var(--text-2)',
+                                cursor: 'pointer', fontFamily: 'var(--font)', fontSize: '0.62rem',
+                                fontWeight: 700, display: 'flex', flexDirection: 'column',
+                                alignItems: 'center', justifyContent: 'center', gap: 3,
+                              }}
+                            >
+                              {action.icon}
+                              <span>{action.label}</span>
+                            </button>
+                          ))}
+                        </div>
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -1669,6 +1880,13 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 }}>
                 <motion.div
                   {...messagePop}
+                  ref={(node) => {
+                    if (node) messageNodeRefs.current[msg.id] = node
+                    else delete messageNodeRefs.current[msg.id]
+                  }}
+                  onMouseDown={() => handlePressStart(msg.id)}
+                  onMouseUp={handlePressEnd}
+                  onMouseLeave={handlePressEnd}
                   onTouchStart={(e) => {
                     handlePressStart(msg.id)
                     didSwipe.current = false
@@ -1691,15 +1909,17 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     if (swipingMsg?.id === msg.id) setSwipingMsg(null)
                     swipeTouchStart.current = null
                     if (wasSwipe) { didSwipe.current = true; setReplyTo(msg) }
-                    else handleBubbleTap(msg.id)
+                    else handleBubbleTap(msg.id, displayContent)
                   }}
                   onTouchCancel={() => { handlePressEnd(); setSwipingMsg(null); swipeTouchStart.current = null }}
                   style={{
-                    padding: msg.media_url && !msg.content ? '0.25rem' : '0.625rem 0.875rem',
+                    padding: stampPayload ? '0' : msgIsEmojiOnly && !msg.media_url ? '0.15rem 0.25rem' : msg.media_url && !msg.content ? '0.25rem' : '0.625rem 0.875rem',
                     borderRadius: br,
-                    background: isFailed
+                    background: stampPayload || isFailed
                       ? 'transparent'
-                      : isMe
+                      : msgIsEmojiOnly && !msg.media_url
+                        ? 'transparent'
+                        : isMe
                         ? chatPrefs.outGradientEnd
                           ? `linear-gradient(135deg, var(--chat-out, #2563EB), ${chatPrefs.outGradientEnd})`
                           : 'var(--chat-out, #2563EB)'
@@ -1712,7 +1932,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     opacity: isSending ? 0.6 : 1,
                     transition: 'opacity 0.2s',
                     wordBreak: 'break-word',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
+                    boxShadow: stampPayload || (msgIsEmojiOnly && !msg.media_url) ? 'none' : '0 2px 6px rgba(0,0,0,0.06)',
                   }}
                 >
                   {/* Sender name for received (first in group) */}
@@ -1758,14 +1978,36 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     </div>
                   )}
 
-                  {displayContent && (
+                  {stampPayload ? (
+                    stampPayload.stamp ? (
+                      <ChatStampCard
+                        stamp={stampPayload.stamp}
+                        size="md"
+                        labelOverride={stampPayload.labelOverride}
+                        taglineOverride={stampPayload.taglineOverride}
+                        topText={stampPayload.topText}
+                        bottomText={stampPayload.bottomText}
+                        fontKey={stampPayload.fontKey}
+                      />
+                    ) : stampPayload.communityId ? (
+                      <CommunityStampInline
+                        id={stampPayload.communityId}
+                        labelOverride={stampPayload.labelOverride}
+                        taglineOverride={stampPayload.taglineOverride}
+                        topText={stampPayload.topText}
+                        bottomText={stampPayload.bottomText}
+                        fontKey={stampPayload.fontKey}
+                        showFavBadge={!isMe}
+                      />
+                    ) : null
+                  ) : displayContent && (
                     <span style={{
-                      fontFamily: 'var(--emoji-font)',
-                      fontSize: msgIsEmojiOnly ? '2.4rem' : 'inherit',
-                      lineHeight: msgIsEmojiOnly ? '2.6rem' : 'inherit',
+                      fontFamily: msgIsEmojiOnly ? 'var(--emoji-font)' : 'inherit',
+                      fontSize: msgIsEmojiOnly ? '2.8rem' : 'inherit',
+                      lineHeight: msgIsEmojiOnly ? '3rem' : 'inherit',
                       display: msgIsEmojiOnly ? 'block' : 'inline',
                     }}>
-                      {displayContent}
+                      <EmojiText text={displayContent} emojiSize={msgIsEmojiOnly ? 48 : '1.18em'} />
                     </span>
                   )}
 
@@ -1820,7 +2062,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                           opacity: myReactions[msg.id]?.has(emoji) ? 1 : 0.8,
                         }}
                       >
-                        <span className="native-emoji">{emoji}</span>
+                        <TelegramEmoji emoji={emoji} size={18} className="telegram-emoji-btn" />
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-2)', fontFamily: 'var(--font)', fontWeight: '600' }}>{count}</span>
                       </motion.button>
                     ))}
@@ -1870,12 +2112,49 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         </div>
       </div>
 
+      <AnimatePresence>
+        {showJumpLatest && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            onClick={() => scrollToBottom()}
+            style={{
+              position: 'absolute',
+              right: 14,
+              bottom: `calc(${showEmoji ? emojiPanelHeight + 10 : 76}px + env(safe-area-inset-bottom))`,
+              zIndex: 35,
+              minHeight: 42,
+              padding: unreadCount > 0 ? '0 0.75rem' : '0 0.6rem',
+              borderRadius: 999,
+              border: '1px solid var(--sep-2)',
+              background: 'var(--glass-modal)',
+              color: 'var(--text-1)',
+              boxShadow: 'var(--shadow)',
+              backdropFilter: 'blur(16px) saturate(180%)',
+              WebkitBackdropFilter: 'blur(16px) saturate(180%)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              fontFamily: 'var(--font)',
+              fontSize: '0.76rem',
+              fontWeight: 800,
+            }}
+          >
+            <ArrowDown size={16} />
+            {unreadCount > 0 && <span>{unreadCount}</span>}
+          </motion.button>
+        )}
+      </AnimatePresence>
+
       {/* ── Emoji Picker ── */}
       <AnimatePresence>
         {showEmoji && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: emojiTab === GIF_TAB ? 320 : 260, opacity: 1 }}
+            animate={{ height: emojiPanelHeight, opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
             style={{
@@ -1885,21 +2164,29 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
           >
             {/* Tabs */}
             <div style={{ display: 'flex', borderBottom: '1px solid var(--sep-2)' }}>
+              <button onClick={() => setEmojiTab(RECENTS_TAB)} style={{
+                flex: 1, padding: '0.5rem', background: 'none', border: 'none', cursor: 'pointer',
+                color: emojiTab === RECENTS_TAB ? 'var(--chat-out, #2563EB)' : 'var(--text-2)',
+                borderBottom: emojiTab === RECENTS_TAB ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}><Clock size={20} strokeWidth={2} /></button>
               {EMOJI_TABS.map((tab, i) => (
-                <button key={i} onClick={() => setEmojiTab(i)} className="native-emoji" style={{
+                <button key={i} onClick={() => setEmojiTab(i)} style={{
                   flex: 1, padding: '0.5rem', fontSize: '1.2rem',
                   background: 'none', border: 'none', cursor: 'pointer',
                   borderBottom: emojiTab === i ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
                   transition: 'border-color 0.15s',
-                }}>{tab.icon}</button>
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}><TelegramEmoji emoji={tab.icon} size={22} className="telegram-emoji-btn" /></button>
               ))}
               {/* Sticker tab */}
-              <button onClick={() => setEmojiTab(EMOJI_TABS.length)} className="native-emoji" style={{
+              <button onClick={() => setEmojiTab(EMOJI_TABS.length)} style={{
                 flex: 1, padding: '0.5rem', fontSize: '1.2rem',
                 background: 'none', border: 'none', cursor: 'pointer',
                 borderBottom: emojiTab === EMOJI_TABS.length ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
                 transition: 'border-color 0.15s',
-              }}>🎴</button>
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}><TelegramEmoji emoji="🎴" size={22} className="telegram-emoji-btn" /></button>
               {/* GIF tab */}
               <button onClick={() => { setEmojiTab(GIF_TAB); if (gifResults.length === 0) { setGifOffset(0); searchGifs('', 0) } }} style={{
                 flex: 1, padding: '0.5rem 0.25rem', fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.04em',
@@ -1908,13 +2195,45 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 borderBottom: emojiTab === GIF_TAB ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
                 transition: 'border-color 0.15s, color 0.15s', fontFamily: 'var(--font)',
               }}>GIF</button>
+              {/* Stamp tab */}
+              <button onClick={() => setEmojiTab(STAMP_TAB)} style={{
+                flex: 1, padding: '0.5rem 0.25rem', fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.04em',
+                background: 'none', border: 'none', cursor: 'pointer',
+                color: emojiTab === STAMP_TAB ? 'var(--chat-out, #2563EB)' : 'var(--text-2)',
+                borderBottom: emojiTab === STAMP_TAB ? '2px solid var(--chat-out, #2563EB)' : '2px solid transparent',
+                transition: 'border-color 0.15s, color 0.15s', fontFamily: 'var(--font)',
+              }}>STAMP</button>
               <button onClick={() => { setShowEmoji(false); textareaRef.current?.focus() }} style={{
                 padding: '0 0.75rem', background: 'none', border: 'none',
                 cursor: 'pointer', color: 'var(--text-3)', display: 'flex', alignItems: 'center',
               }}><X size={16} /></button>
             </div>
 
-            {emojiTab === GIF_TAB ? (
+            {emojiTab !== GIF_TAB && emojiTab !== EMOJI_TABS.length && emojiTab !== STAMP_TAB && (
+              <div style={{ padding: '0.4rem 0.5rem', borderBottom: '1px solid var(--sep-2)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Search size={15} color="var(--text-3)" />
+                <input
+                  value={emojiQuery}
+                  onChange={e => setEmojiQuery(e.target.value)}
+                  placeholder="Search emojis"
+                  style={{
+                    flex: 1, background: 'transparent', border: 'none', outline: 'none',
+                    color: 'var(--text-1)', fontFamily: 'var(--font)', fontSize: '0.84rem',
+                  }}
+                />
+                {emojiQuery && (
+                  <button type="button" onClick={() => setEmojiQuery('')} style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', display: 'flex' }}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {emojiTab === STAMP_TAB ? (
+              <SoulStampPicker
+                onSend={(payload) => { setShowEmoji(false); doSend({ content: payload }) }}
+              />
+            ) : emojiTab === GIF_TAB ? (
               /* ── GIF Picker ── */
               <div style={{ height: 320, display: 'flex', flexDirection: 'column' }}>
                 {/* Search bar */}
@@ -1999,18 +2318,18 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 {/* Pack selector */}
                 <div style={{ display: 'flex', gap: '0.4rem', padding: '0.4rem 0.5rem', borderBottom: '1px solid var(--sep-2)', flexShrink: 0 }}>
                   {STICKER_PACKS.map((pack, i) => (
-                    <button key={pack.id} onClick={() => setStickerPackIdx(i)} className="native-emoji" style={{
+                    <button key={pack.id} onClick={() => setStickerPackIdx(i)} style={{
                       fontSize: '1.1rem', padding: '0.3rem 0.55rem', borderRadius: 8,
                       background: stickerPackIdx === i ? 'var(--accent-2)' : 'none',
                       border: stickerPackIdx === i ? '1px solid var(--chat-out, #2563EB)' : '1px solid transparent',
-                      cursor: 'pointer',
-                    }}>{pack.icon} <span style={{ fontSize: '0.65rem', fontFamily: 'var(--font)', fontWeight: 700, color: 'var(--text-2)', marginLeft: 3 }}>{pack.name}</span></button>
+                      cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
+                    }}><TelegramEmoji emoji={pack.icon} size={19} className="telegram-emoji-btn" /> <span style={{ fontSize: '0.65rem', fontFamily: 'var(--font)', fontWeight: 700, color: 'var(--text-2)' }}>{pack.name}</span></button>
                   ))}
                 </div>
                 {/* Sticker grid */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 2, padding: '0.3rem', overflowY: 'auto', flex: 1, WebkitOverflowScrolling: 'touch' }}>
                   {STICKER_PACKS[stickerPackIdx].stickers.map((s, i) => (
-                    <button key={i} onClick={() => { setShowEmoji(false); doSend({ content: s }) }} className="native-emoji" style={{
+                    <button key={i} onClick={() => { setShowEmoji(false); doSend({ content: s }) }} style={{
                       fontSize: '1.9rem', lineHeight: 1.2, padding: '0.45rem',
                       background: 'none', border: 'none', cursor: 'pointer',
                       borderRadius: 10, transition: 'background 0.1s',
@@ -2018,22 +2337,28 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     }}
                     onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
                     onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                    >{s}</button>
+                    ><EmojiText text={s} emojiSize={30} /></button>
                   ))}
                 </div>
               </div>
             ) : (
               /* ── Emoji grid ── */
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 0, padding: '0.25rem', overflowY: 'auto', height: 218, WebkitOverflowScrolling: 'touch' }}>
-                {EMOJI_TABS[emojiTab].emojis.map((emoji, i) => (
-                  <button key={i} onClick={() => insertEmoji(emoji)} className="native-emoji" style={{
+                {activeEmojiGrid.length === 0 && (
+                  <div style={{ gridColumn: '1 / -1', height: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-3)', fontSize: '0.8rem', fontFamily: 'var(--font)', textAlign: 'center', padding: '0 1rem' }}>
+                    {emojiQuery ? 'Try love, laugh, angry, sad, fire, or party.' : 'Your recent emojis will appear here.'}
+                  </div>
+                )}
+                {activeEmojiGrid.map((emoji, i) => (
+                  <button key={i} onClick={() => insertEmoji(emoji)} style={{
                     fontSize: '1.5rem', lineHeight: 1, padding: '0.35rem',
                     background: 'none', border: 'none', cursor: 'pointer',
                     borderRadius: 8, transition: 'background 0.1s',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
                   }}
                   onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-3)'}
                   onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                  >{emoji}</button>
+                  ><TelegramEmoji emoji={emoji} size={28} className="telegram-emoji-btn" /></button>
                 ))}
               </div>
             )}
@@ -2457,5 +2782,87 @@ const ResonanceIndicator: React.FC<{ sending: boolean; seen: boolean }> = ({ sen
     )}
   </svg>
 )
+
+// Resolves a community stamp by uuid (DB-backed) and renders ChatStampCard
+// once the row arrives. Shows a placeholder card while fetching so chat
+// layout doesn't jump. Optional "Add to favs" badge for received stamps.
+const CommunityStampInline: React.FC<{
+  id: string
+  labelOverride?: string
+  taglineOverride?: string
+  topText?: string
+  bottomText?: string
+  fontKey?: StampFontKey
+  showFavBadge?: boolean
+}> = ({ id, labelOverride, taglineOverride, topText, bottomText, fontKey, showFavBadge }) => {
+  const row = useCommunityStamp(id)
+  const { showToast } = useToast()
+  const [saved, setSaved] = React.useState(() => isStampSaved(id))
+  React.useEffect(() => {
+    const sync = () => setSaved(isStampSaved(id))
+    window.addEventListener('cx:saved-cstamps-changed', sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener('cx:saved-cstamps-changed', sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [id])
+
+  if (!row) {
+    return (
+      <div style={{
+        width: 220, aspectRatio: '4 / 5',
+        borderRadius: 18, background: 'var(--bg-3)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        color: 'var(--text-3)', fontSize: '0.78rem',
+      }}>Loading stamp…</div>
+    )
+  }
+
+  const toggle = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    const willSave = !saved
+    toggleSavedStamp(id)
+    setSaved(willSave)
+    showToast(willSave ? 'Added to favs' : 'Removed from favs', 'success')
+  }
+
+  return (
+    <div style={{ position: 'relative', display: 'inline-block' }}>
+      <ChatStampCard
+        stamp={toSoulStamp(row)}
+        size="md"
+        labelOverride={labelOverride}
+        taglineOverride={taglineOverride}
+        topText={topText}
+        bottomText={bottomText}
+        fontKey={fontKey}
+      />
+      {showFavBadge && (
+        <button
+          onClick={toggle}
+          aria-label={saved ? 'Remove from favs' : 'Add to favs'}
+          style={{
+            position: 'absolute',
+            top: 6, right: -8,
+            width: 34, height: 34, borderRadius: '50%',
+            background: saved ? 'rgba(16,185,129,0.95)' : 'rgba(0,0,0,0.78)',
+            color: '#fff',
+            border: '2px solid #fff',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer', padding: 0,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
+            zIndex: 4,
+            transition: 'background 0.18s ease, transform 0.15s ease',
+          }}
+        >
+          {saved
+            ? <BookmarkCheck size={15} strokeWidth={2.4} />
+            : <BookmarkPlus size={15} strokeWidth={2.4} />}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export default ChatWindow

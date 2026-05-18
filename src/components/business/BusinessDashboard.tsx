@@ -4,7 +4,7 @@ import {
   Coffee, CheckCircle2, AlertCircle, X as XIcon, Sparkles, QrCode, ScanLine,
   Camera, ChevronRight, Plus, Check, Ban, XCircle,
   Trophy, PartyPopper, Settings as SettingsIcon, ChevronDown,
-  Calendar, Zap, Users, Percent, Clock, Edit3, ImagePlus,
+  Calendar, Zap, Users, Percent, Clock, Edit3, ImagePlus, MapPin, Star, Loader2,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import CafeOnboardingModal from './CafeOnboardingModal'
@@ -16,6 +16,8 @@ interface Cafe {
   discount_percent: number
   operating_hours: Record<string, string>
   cover_url?: string; photos?: string[]
+  lat?: number | null; lng?: number | null
+  rating_avg?: number; rating_count?: number
 }
 interface Reservation {
   id: string; scheduled_at: string; seats: number
@@ -129,6 +131,7 @@ const BusinessDashboard: React.FC = () => {
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
   const [uploadingCover, setUploadingCover] = useState(false)
   const [uploadingPhotos, setUploadingPhotos] = useState(false)
+  const [locatingPin, setLocatingPin] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showAllBookings, setShowAllBookings] = useState(false)
 
@@ -267,6 +270,25 @@ const BusinessDashboard: React.FC = () => {
     const updated = cafe.photos.filter((_: string, idx: number) => idx !== i)
     await supabase.from('cafes').update({ photos: updated }).eq('id', cafe.id)
     setCafe({ ...cafe, photos: updated })
+  }
+
+  // ── pin location (sets cafes.lat/lng from device GPS) ──────
+  const pinLocation = () => {
+    if (!cafe || locatingPin) return
+    if (!navigator.geolocation) { alert('Geolocation not supported on this device.'); return }
+    setLocatingPin(true)
+    navigator.geolocation.getCurrentPosition(
+      async pos => {
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        const { error } = await supabase.from('cafes').update({ lat, lng }).eq('id', cafe.id)
+        if (error) alert('Could not save location: ' + error.message)
+        else setCafe({ ...cafe, lat, lng })
+        setLocatingPin(false)
+      },
+      () => { alert('Location permission denied.'); setLocatingPin(false) },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    )
   }
 
   // ── redeem ─────────────────────────────────────────────────
@@ -429,6 +451,18 @@ const BusinessDashboard: React.FC = () => {
               <p style={{ fontSize: '0.78rem', color: 'var(--text-3)', margin: '0.25rem 0 0' }}>Nobody's redeemed yet. First customer gets the throne!</p>
             </>
           )}
+          {(cafe.rating_count ?? 0) > 0 && (
+            <div style={{
+              marginTop: '0.7rem', paddingTop: '0.65rem', borderTop: '1px solid var(--sep-2)',
+              display: 'flex', alignItems: 'center', gap: '0.4rem',
+            }}>
+              <Star size={13} strokeWidth={2.2} fill="#F59E0B" color="#F59E0B" />
+              <span style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-1)' }}>{cafe.rating_avg?.toFixed(1)}</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-3)', fontWeight: 600 }}>
+                · {cafe.rating_count} {cafe.rating_count === 1 ? 'rating' : 'ratings'}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -517,6 +551,17 @@ const BusinessDashboard: React.FC = () => {
               value={`${Object.keys(cafe.operating_hours || {}).length} days set`}
               hint="When you're open for bookings"
               onClick={() => setShowTimingModal(true)}
+            />
+
+            {/* Location pin row */}
+            <SettingRow
+              icon={locatingPin
+                ? <Loader2 size={16} strokeWidth={2.2} color="#0EA5E9" className="animate-spin" />
+                : <MapPin size={16} strokeWidth={2.2} color="#0EA5E9" />}
+              title="Map location"
+              value={cafe.lat != null && cafe.lng != null ? 'Pinned' : 'Tap to set'}
+              hint="Lets students find you with Near Me"
+              onClick={pinLocation}
             />
 
             {/* Cafe details row */}

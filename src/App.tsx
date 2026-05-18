@@ -23,6 +23,8 @@ import { useToast } from './components/shared/Toast'
 import { useDial } from './context/DialContext'
 import UserSearch from './components/social/UserSearch'
 import FeedMenu from './components/layout/FeedMenu'
+import RatingPromptModal from './components/cafes/RatingPromptModal'
+import { useRedemptionWatcher } from './hooks/useRedemptionWatcher'
 
 const CommunityDiscovery = lazy(() => import('./components/discovery/CommunityDiscovery'))
 const CafeDiscovery = lazy(() => import('./components/discovery/CafeDiscovery'))
@@ -43,6 +45,8 @@ function App() {
   const { showToast } = useToast()
   useAndroidBackHandler(showToast)
   const { frequency } = useDial()
+  // Watches own coupons table for is_redeemed flips → prompts star rating
+  const { target: ratingCafe, dismiss: dismissRating } = useRedemptionWatcher(user?.id)
   const [activeView, setActiveView] = useState<ViewType>('global')
   const [selectedCampusId, setSelectedCampusId] = useState<string | null>(null)
   const [targetConversationId, setTargetConversationId] = useState<string | null>(null)
@@ -418,6 +422,7 @@ function App() {
     <>
     <EmojiEffectsOverlay />
     <WelcomeModal onFindCircle={() => handleViewChange('discovery')} />
+    {ratingCafe && <RatingPromptModal cafe={ratingCafe} onClose={dismissRating} />}
     <KindredLayout
       activeView={activeView === 'communal' ? 'circle' : activeView}
       onViewChange={handleViewChange}
@@ -588,7 +593,10 @@ function App() {
 
         {activeView === 'profile' && (
           <motion.div key="profile" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-            <ProfileView onNavigateToSettings={() => handleViewChange('settings')} />
+            <ProfileView
+              onNavigateToSettings={() => handleViewChange('settings')}
+              onNavigate={(view, data) => handleViewChange(view, undefined, false, data)}
+            />
           </motion.div>
         )}
 
