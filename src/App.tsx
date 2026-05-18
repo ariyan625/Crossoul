@@ -613,7 +613,7 @@ function App() {
         )}
 
         {activeView === 'chats' && (
-          <motion.div key="chats" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} style={{ height: '100%' }} transition={{ duration: 0.2 }}>
+          <motion.div key="chats" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ height: '100%' }} transition={{ duration: 0.2 }}>
             <ChatPage
               initialConversationId={targetConversationId || undefined}
               onConversationOpen={setTargetConversationId}

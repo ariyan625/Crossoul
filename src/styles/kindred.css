@@ -623,16 +623,15 @@ button:focus-visible .telegram-emoji-btn {
 
 /* Hide bottom nav when soft keyboard is open */
 body.keyboard-open .bottom-tab-bar {
-  transform: translateY(100%);
-  pointer-events: none;
+  display: none !important;
 }
+/* Hide app chrome when a chat thread is open (iOS WebView containing-block
+   safe: avoids transform/inset-fixed quirks that left bar visible on iOS) */
 body.chat-thread-open .app-shell-header {
-  transform: translateY(-100%);
-  pointer-events: none;
+  display: none !important;
 }
 body.chat-thread-open .bottom-tab-bar {
-  transform: translateY(100%);
-  pointer-events: none;
+  display: none !important;
 }
 body.keyboard-open .mobile-content-pad {
   padding-top:    0.875rem !important;

@@ -237,7 +237,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
 
         {/* Header — glassmorphism */}
-        <header style={{
+        <header className="app-shell-header" style={{
           height: 52,
           background: 'var(--glass-nav)',
           backdropFilter: 'blur(20px) saturate(180%)',
