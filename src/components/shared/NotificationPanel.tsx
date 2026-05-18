@@ -2,7 +2,7 @@ import React from 'react'
 import { motion } from 'framer-motion'
 import {
   MessageSquare, UserPlus, UserCheck, CheckCheck, Bell,
-  Heart, MessageCircle, Lock, X,
+  Heart, MessageCircle, Lock, X, BarChart2, AtSign, Coffee,
 } from 'lucide-react'
 import type { AppNotification, NotifType } from '../../hooks/useNotifications'
 
@@ -23,6 +23,9 @@ const ICON_FOR: Record<NotifType, { icon: React.ReactNode; bg: string; fg: strin
   circle_join_request:   { icon: <Lock size={14} strokeWidth={2} />,          bg: 'rgba(251,146,60,0.12)',  fg: '#FB923C' },
   circle_join_accepted:  { icon: <UserCheck size={14} strokeWidth={2} />,     bg: 'rgba(52,211,153,0.12)',  fg: '#34D399' },
   circle_join_rejected:  { icon: <X size={14} strokeWidth={2} />,             bg: 'rgba(239,68,68,0.12)',   fg: '#EF4444' },
+  poll_vote:             { icon: <BarChart2 size={14} strokeWidth={2} />,     bg: 'rgba(168,162,158,0.12)', fg: '#A8A29E' },
+  mention:               { icon: <AtSign size={14} strokeWidth={2} />,        bg: 'rgba(250,204,21,0.12)',  fg: '#EAB308' },
+  cafe_reservation:      { icon: <Coffee size={14} strokeWidth={2} />,        bg: 'rgba(180,83,9,0.12)',    fg: '#B45309' },
 }
 
 const NotificationPanel: React.FC<Props> = ({ notifications, onMarkAllRead, onClickNotification, onClose }) => {

@@ -13,7 +13,6 @@ interface Props {
 }
 
 const FRAME_W = 320
-const FRAME_H = 400
 
 const StampImageCropper: React.FC<Props> = ({
   file, aspect = { w: 4, h: 5 }, outputSize = 1000,

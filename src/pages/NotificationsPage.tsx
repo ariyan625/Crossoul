@@ -61,7 +61,6 @@ const formatTime = (ts: number) => {
 
 const sectionFor = (ts: number): 'Today' | 'Yesterday' | 'This week' | 'Earlier' => {
   const now = new Date()
-  const t = new Date(ts)
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const startOfYesterday = startOfToday - 86_400_000
   const startOfWeek = startOfToday - 7 * 86_400_000
