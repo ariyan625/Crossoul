@@ -4,7 +4,6 @@ import AuthForm from './pages/AuthTest'
 import PostDraft from './components/social/PostDraft'
 import PostList from './components/social/PostList'
 import BulletinBoard from './components/social/BulletinBoard'
-import ResonanceMatching from './components/discovery/ResonanceMatching'
 import ReservationModal from './components/shared/ReservationModal'
 import OnboardingBanner from './components/shared/OnboardingBanner'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -31,6 +30,7 @@ const CafeDiscovery = lazy(() => import('./components/discovery/CafeDiscovery'))
 const ProfileView = lazy(() => import('./pages/ProfileView'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const BusinessDashboard = lazy(() => import('./components/business/BusinessDashboard'))
+const CafeOwnerApp = lazy(() => import('./components/cafe-app/CafeOwnerApp'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const WhisperView = lazy(() => import('./components/whisper/WhisperView'))
 const PulseFeed = lazy(() => import('./components/social/PulseFeed'))
@@ -39,7 +39,10 @@ const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
 type ViewType = 'discovery' | 'global' | 'communal' | 'profile' | 'cafes' | 'settings' | 'business' | 'chats' | 'circles' | 'notifications';
 
 function App() {
-  const { user, loading } = useAuth()
+  const { user, loading, profile } = useAuth()
+  const [appMode, setAppMode] = useState<'social' | 'cafe'>(() => localStorage.getItem('cx-app-mode') === 'cafe' ? 'cafe' : 'social')
+  const enterCafe = () => { setAppMode('cafe'); localStorage.setItem('cx-app-mode', 'cafe') }
+  const exitCafe = () => { setAppMode('social'); localStorage.setItem('cx-app-mode', 'social') }
   useElevenEleven()
   useTimeOfDay()
   const { showToast } = useToast()
@@ -417,6 +420,15 @@ function App() {
     )
   }
 
+  /* ── Cafe Owner app (parallel shell for partners) ── */
+  if (appMode === 'cafe' && profile?.role === 'partner') {
+    return (
+      <Suspense fallback={<div style={{ height: '100svh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div className="loading-spinner" /></div>}>
+        <CafeOwnerApp onExit={exitCafe} />
+      </Suspense>
+    )
+  }
+
   /* ── App Shell ── */
   return (
     <>
@@ -429,6 +441,7 @@ function App() {
       activeCommunityId={selectedCampusId}
       onSearchOpen={activeView === 'global' ? () => setShowSearch(true) : undefined}
       onMenuOpen={() => setShowMenu(true)}
+      onEnterCafe={enterCafe}
     >
       {['global', 'communal', 'discovery', 'pulse', 'whisper', 'cafes'].includes(activeView) && (
         <OnboardingBanner
@@ -442,7 +455,7 @@ function App() {
       <AnimatePresence mode="wait">
         {activeView === 'discovery' && (
           <motion.div key="discovery" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-            <ResonanceMatching onNavigate={(view, data) => handleViewChange(view, undefined, false, data)} />
+            {/* ResonanceMatching ("Resonant Souls") hidden for now */}
             <CommunityDiscovery onSelect={(id, isNew) => handleViewChange('communal', id, isNew)} onSkipToGlobal={() => handleViewChange('global')} />
           </motion.div>
         )}

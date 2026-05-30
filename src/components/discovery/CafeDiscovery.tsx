@@ -7,6 +7,7 @@ import {
   List, Map as MapIcon,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { useTheme } from '../../context/ThemeContext'
 import { useToast } from '../shared/Toast'
 import CafeMap from '../cafes/CafeMap'
 import CafeDetail from '../cafes/CafeDetail'
@@ -515,8 +516,11 @@ const CafeCard: React.FC<{
   index: number
 }> = ({ cafe, distKm, live, open, isMine, isCheckedIn, isCheckingIn, onReserve, onCheckin, onDelete, onOpen, index }) => {
   const hero = cafe.cover_url || cafe.image_url
+  const { theme } = useTheme()
+  const retro = theme === 'retro'
   return (
     <motion.div
+      className="cx-card"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(index * 0.04, 0.3), duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
@@ -526,11 +530,43 @@ const CafeCard: React.FC<{
         boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
       }}
     >
-      {/* Hero — tap opens detail */}
-      <div onClick={onOpen} style={{ position: 'relative', height: 168, background: 'var(--bg-3)', cursor: 'pointer' }}>
+      {/* Hero — tap opens detail (photo-forward; real cafe photos need room) */}
+      <div onClick={onOpen} style={{ position: 'relative', height: retro ? 200 : 168, background: 'var(--bg-3)', cursor: 'pointer' }}>
         {hero
           ? <img src={hero} alt={cafe.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Coffee size={36} strokeWidth={1} color="var(--text-4)" /></div>}
+
+        {/* Retro: photo-forward — gradient scrim + name overlaid on the photo */}
+        {retro && (
+          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 42%, rgba(0,0,0,0.78))', pointerEvents: 'none' }} />
+        )}
+        {/* Retro: rating badge on the hero (demo Places) */}
+        {retro && cafe.rating_count > 0 && (
+          <span className="cx-cafe-rating" style={{
+            position: 'absolute', top: 10, right: 10,
+            display: 'inline-flex', alignItems: 'center', gap: 3,
+            background: 'var(--accent)', color: 'var(--text-1)',
+            padding: '4px 9px', borderRadius: 8, fontSize: '0.78rem', fontWeight: 800,
+          }}>
+            <Star size={11} strokeWidth={3} fill="currentColor" /> {cafe.rating_avg.toFixed(1)}
+          </span>
+        )}
+        {/* Retro: name + location overlaid bottom-left of the photo */}
+        {retro && (
+          <div style={{ position: 'absolute', left: 14, right: 14, bottom: 12, pointerEvents: 'none' }}>
+            <h3 className="cx-cafe-name-ov" style={{
+              margin: 0, color: '#fff', fontSize: '1.4rem', lineHeight: 1.05,
+              fontFamily: '"Archivo Black", Impact, sans-serif', textTransform: 'uppercase',
+              letterSpacing: '-0.01em', textShadow: '0 2px 10px rgba(0,0,0,0.5)',
+            }}>{cafe.name}</h3>
+            {(cafe.location || distKm != null) && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 4, color: 'rgba(255,255,255,0.92)', fontSize: '0.74rem', fontWeight: 600, textShadow: '0 1px 6px rgba(0,0,0,0.6)' }}>
+                <MapPin size={11} strokeWidth={2.4} />
+                {distKm != null ? formatDistance(distKm) : cafe.location}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Discount badge top-left */}
         {cafe.discount_percent > 0 && (
@@ -545,8 +581,8 @@ const CafeCard: React.FC<{
           </div>
         )}
 
-        {/* Open/closed pill bottom-left */}
-        {open !== null && (
+        {/* Open/closed pill bottom-left (hidden in retro — name overlay occupies this area) */}
+        {!retro && open !== null && (
           <div style={{
             position: 'absolute', bottom: 12, left: 12,
             background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
@@ -559,8 +595,8 @@ const CafeCard: React.FC<{
           </div>
         )}
 
-        {/* Live pill bottom-right */}
-        {live > 0 && (
+        {/* Live pill bottom-right (hidden in retro) */}
+        {!retro && live > 0 && (
           <div style={{
             position: 'absolute', bottom: 12, right: 12,
             background: 'rgba(34,197,94,0.95)', color: '#fff',
@@ -592,7 +628,8 @@ const CafeCard: React.FC<{
 
       {/* Body — tap on text opens detail; actions row stops propagation */}
       <div onClick={onOpen} style={{ padding: '0.875rem 1rem 1rem', cursor: 'pointer' }}>
-        {/* Name + rating row */}
+        {/* Name + rating row (hidden in retro — name is overlaid on the photo) */}
+        {!retro && (
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '0.4rem' }}>
           <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-1)', letterSpacing: '-0.01em', margin: 0, lineHeight: 1.25 }}>
             {cafe.name}
@@ -605,8 +642,10 @@ const CafeCard: React.FC<{
             <span style={{ fontSize: '0.7rem', color: 'var(--text-4)', fontWeight: 600, flexShrink: 0 }}>New</span>
           )}
         </div>
+        )}
 
-        {/* Meta line: distance · time · location */}
+        {/* Meta line: distance · time · location (hidden in retro — on the photo) */}
+        {!retro && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', fontSize: '0.78rem', color: 'var(--text-3)', marginBottom: '0.6rem' }}>
           {distKm != null ? (
             <>
@@ -630,12 +669,13 @@ const CafeCard: React.FC<{
             </>
           )}
         </div>
+        )}
 
         {/* Vibe tags */}
         {cafe.vibe_tags?.length > 0 && (
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: '0.875rem' }}>
             {cafe.vibe_tags.slice(0, 4).map(tag => (
-              <span key={tag} style={{
+              <span key={tag} className="cx-cafe-tag" style={{
                 fontSize: '0.66rem', fontWeight: 600, color: 'var(--text-2)',
                 background: 'var(--bg-3)', border: '1px solid var(--sep-2)',
                 padding: '2px 8px', borderRadius: 999, letterSpacing: '0.01em',

@@ -1,14 +1,37 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
 import { motion, AnimatePresence } from 'framer-motion'
-import { MessageSquare, Share2, Shield, MoreHorizontal, Globe, RefreshCw, WifiOff, Feather, Heart, Trash2, Clock, Lock, FlameKindling, CheckCircle2, Flag, Ban } from 'lucide-react'
+import { MessagesSquare, Flame, Send, Shield, MoreHorizontal, Globe, RefreshCw, WifiOff, Feather, Heart, Trash2, Clock, Lock, FlameKindling, CheckCircle2, Flag, Ban } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useScrollMemory } from '../../hooks/useScrollMemory'
 import { appEvents } from '../../events'
 import { getCached, setCached } from '../../hooks/useCache'
 import { useToast } from '../shared/Toast'
-import { buildShareUrl } from '../../lib/deepLink'
+import ForwardSheet from './ForwardSheet'
 import CommentSection from './CommentSection'
+
+// Bespoke CROSSOUL comment glyph — a speech bubble with a soul/resonance
+// ripple inside (a voice carrying). Mimics the lucide icon prop API.
+const SoulSpeak = ({ size = 18, strokeWidth = 2, color, className, style }:
+  { size?: number; strokeWidth?: number; color?: string; className?: string; style?: React.CSSProperties; fill?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color ?? 'currentColor'}
+    strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={style} aria-hidden="true">
+    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z" />
+    <circle cx="9" cy="11.8" r="1.05" fill={color ?? 'currentColor'} stroke="none" />
+    <path d="M12.6 9.7a3 3 0 0 1 0 4.3" />
+    <path d="M15.1 8a6 6 0 0 1 0 7.7" />
+  </svg>
+)
+
+// Tiered comment glyph — icon + colour escalate with thread size.
+//  0–9  → resonance-speech mark (bespoke), muted (inherits)
+//  10–49 → stacked bubbles, ink (active thread)
+//  50+  → buzzing flame, warm terracotta (hot)
+function commentTier(n: number): { Icon: React.ComponentType<any>; color?: string; buzz?: boolean } {
+  if (n >= 50) return { Icon: Flame, color: '#D97742', buzz: true }
+  if (n >= 10) return { Icon: MessagesSquare, color: 'var(--text-1)' }
+  return { Icon: SoulSpeak }
+}
 import PullToRefresh from '../shared/PullToRefresh'
 import { type FrequencyId, scopeFor } from '../dial/dialModes'
 
@@ -67,6 +90,8 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({})
   const [connections, setConnections] = useState<{ id: string; status: string }[]>([])
   const [likes, setLikes] = useState<Record<string, { count: number; liked: boolean }>>({})
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({})
+  const [forwardPost, setForwardPost] = useState<{ id: string; excerpt: string } | null>(null)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [hiddenUserIds, setHiddenUserIds] = useState<Set<string>>(() => new Set())
   const [polls, setPolls] = useState<Record<string, PollData>>({})
@@ -187,6 +212,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
       setCached(CACHE_KEY, hydrated)
       const ids = hydrated.map((p: any) => p.id)
       if (user) fetchLikesForPosts(ids)
+      fetchCommentCounts(ids)
       const pollIds = hydrated.filter((p: any) => p.post_type === 'poll').map((p: any) => p.id)
       if (pollIds.length) fetchPollData(pollIds)
     }
@@ -361,6 +387,22 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     })
   }
 
+  // Top-level comment counts per post (matches what the thread shows)
+  const fetchCommentCounts = async (postIds: string[]) => {
+    if (!postIds.length) return
+    const { data } = await supabase
+      .from('comments').select('post_id')
+      .in('post_id', postIds).is('parent_id', null)
+    if (!data) return
+    const map: Record<string, number> = {}
+    data.forEach((r: any) => { map[r.post_id] = (map[r.post_id] ?? 0) + 1 })
+    setCommentCounts(prev => {
+      const next = { ...prev }
+      postIds.forEach(id => { next[id] = map[id] ?? 0 })
+      return next
+    })
+  }
+
   const handleLike = async (postId: string) => {
     if (!user) return
     const current = likes[postId] ?? { count: 0, liked: false }
@@ -373,19 +415,6 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     }
   }
 
-  const handleShare = async (postId: string) => {
-    const url = buildShareUrl('communal', postId)
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: 'Check this out on Crossoul', url })
-      } else {
-        await navigator.clipboard.writeText(url)
-        showToast('Link copied')
-      }
-    } catch {
-      try { await navigator.clipboard.writeText(url); showToast('Link copied') } catch { /* denied */ }
-    }
-  }
 
   const handleDeletePost = async (postId: string) => {
     setOpenMenuId(null)
@@ -492,6 +521,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
             return (
               <motion.article
                 key={post.id}
+                className="cx-feed-post"
                 data-own-post={isOwnPost ? '1' : undefined}
                 initial={{ opacity: 0, y: post._optimistic ? -8 : 8 }}
                 animate={{ opacity: post._optimistic ? 0.65 : 1, y: 0 }}
@@ -883,7 +913,16 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
                         onMouseEnter={e => { if (!expandedComments[post.id]) e.currentTarget.style.color = 'var(--text-1)' }}
                         onMouseLeave={e => { if (!expandedComments[post.id]) e.currentTarget.style.color = 'var(--text-3)' }}
                       >
-                        <MessageSquare size={17} strokeWidth={1.5} />
+                        {(() => {
+                          const n = commentCounts[post.id] ?? 0
+                          const t = commentTier(n)
+                          return (
+                            <>
+                              <t.Icon size={18} strokeWidth={2} color={t.color} className={t.buzz ? 'cx-buzz' : undefined} fill={t.buzz ? t.color : 'none'} />
+                              {n > 0 && <span style={t.color ? { color: t.color, fontWeight: 700 } : undefined}>{n}</span>}
+                            </>
+                          )
+                        })()}
                       </button>
 
                       <button
@@ -900,12 +939,13 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
                         onMouseEnter={e => { if (!likeData.liked) e.currentTarget.style.color = '#ef4444' }}
                         onMouseLeave={e => { if (!likeData.liked) e.currentTarget.style.color = 'var(--text-3)' }}
                       >
-                        <Heart size={17} strokeWidth={1.5} fill={likeData.liked ? 'currentColor' : 'none'} />
+                        <Heart size={18} strokeWidth={2} fill={likeData.liked ? 'currentColor' : 'none'} className={likeData.liked ? 'cx-pop' : undefined} />
                         {likeData.count > 0 && <span>{likeData.count}</span>}
                       </button>
 
                       <button
-                        onClick={e => { e.stopPropagation(); handleShare(post.id) }}
+                        onClick={e => { e.stopPropagation(); setForwardPost({ id: post.id, excerpt: (post.content ?? '').trim().slice(0, 90) || 'a post' }) }}
+                        title="Forward"
                         style={{
                           display: 'flex', alignItems: 'center', gap: '0.375rem',
                           padding: '0.375rem 0.5rem', background: 'none', border: 'none',
@@ -916,7 +956,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
                         onMouseEnter={e => e.currentTarget.style.color = 'var(--text-1)'}
                         onMouseLeave={e => e.currentTarget.style.color = 'var(--text-3)'}
                       >
-                        <Share2 size={17} strokeWidth={1.5} />
+                        <Send size={18} strokeWidth={2} style={{ transform: 'rotate(12deg)' }} />
                       </button>
                     </div>
                   )}
@@ -929,7 +969,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
                         exit={{ height: 0, opacity: 0 }}
                         style={{ overflow: 'hidden' }}
                       >
-                        <CommentSection postId={post.id} />
+                        <CommentSection postId={post.id} onCountChange={(n) => setCommentCounts(prev => ({ ...prev, [post.id]: n }))} />
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -989,6 +1029,9 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
           </motion.div>
         )}
       </div>
+      <AnimatePresence>
+        {forwardPost && <ForwardSheet post={forwardPost} onClose={() => setForwardPost(null)} />}
+      </AnimatePresence>
     </PullToRefresh>
   )
 }

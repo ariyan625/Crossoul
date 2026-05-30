@@ -39,7 +39,8 @@ function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: num
 const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onReserve }) => {
   const { user } = useAuth()
   const { showToast } = useToast()
-  const [tab, setTab] = useState<'about' | 'reviews' | 'hours' | 'photos'>('about')
+  const [tab, setTab] = useState<'about' | 'menu' | 'reviews' | 'hours' | 'photos'>('about')
+  const [menu, setMenu] = useState<{ id: string; section: string; name: string; description: string | null; price: number | null; discount_percent: number }[]>([])
   const [reviews, setReviews] = useState<Review[]>([])
   const [loadingReviews, setLoadingReviews] = useState(true)
   const [photoIdx, setPhotoIdx] = useState(0)
@@ -83,6 +84,56 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
     })()
     return () => { cancelled = true }
   }, [cafe.id])
+
+  // Fetch the cafe's menu (public). Silently empty if table not set up yet.
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const { data, error } = await supabase
+        .from('cafe_menu_items')
+        .select('id, section, name, description, price, discount_percent')
+        .eq('cafe_id', cafe.id).eq('is_available', true)
+        .order('sort', { ascending: true })
+      if (!cancelled && !error) setMenu((data ?? []) as any[])
+    })()
+    return () => { cancelled = true }
+  }, [cafe.id])
+
+  const menuSections = useMemo(() => {
+    const m = new Map<string, typeof menu>()
+    for (const it of menu) { if (!m.has(it.section)) m.set(it.section, []); m.get(it.section)!.push(it) }
+    return Array.from(m.entries())
+  }, [menu])
+  const dealCount = useMemo(() => menu.filter(i => i.discount_percent > 0).length, [menu])
+  const [claiming, setClaiming] = useState<string | null>(null)
+  const [claimed, setClaimed] = useState<{ code: string; item: string; pct: number; price: number | null } | null>(null)
+
+  const claimDeal = async (it: { id: string; name: string; discount_percent: number; price: number | null }) => {
+    if (!user || claiming) return
+    setClaiming(it.id)
+    const nowIso = new Date().toISOString()
+    // (c) one active claim per item — reopen the existing unredeemed, unexpired one
+    const { data: existing } = await supabase.from('coupons')
+      .select('code')
+      .eq('user_id', user.id).eq('menu_item_id', it.id).eq('is_redeemed', false)
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (existing?.code) {
+      setClaiming(null)
+      setClaimed({ code: existing.code, item: it.name, pct: it.discount_percent, price: it.price })
+      showToast('You already claimed this — here it is', 'success')
+      return
+    }
+    const code = `CROSSOUL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+    const expires_at = new Date(Date.now() + 24 * 3600 * 1000).toISOString() // (b) 24h expiry
+    const { error } = await supabase.from('coupons').insert({
+      user_id: user.id, cafe_id: cafe.id, code,
+      menu_item_id: it.id, discount_percent: it.discount_percent, item_name: it.name, expires_at,
+    })
+    setClaiming(null)
+    if (error) { showToast('Could not claim — try again', 'error'); return }
+    setClaimed({ code, item: it.name, pct: it.discount_percent, price: it.price })
+  }
 
   // Fetch checkin state
   useEffect(() => {
@@ -212,7 +263,7 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
         display: 'flex', gap: 4, marginTop: '1.25rem', marginBottom: '1rem',
         borderBottom: '1px solid var(--sep-2)',
       }}>
-        {(['about', 'reviews', 'hours', 'photos'] as const).map(t => (
+        {(['about', ...(menu.length ? ['menu' as const] : []), 'reviews', 'hours', 'photos'] as (typeof tab)[]).map(t => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -257,6 +308,54 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {tab === 'menu' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', paddingBottom: '5rem' }}>
+          {dealCount > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(34,197,94,0.10)', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 'var(--r-lg)', padding: '0.7rem 0.9rem' }}>
+              <Percent size={16} strokeWidth={2.4} color="#16a34a" />
+              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#16a34a' }}>{dealCount} item{dealCount === 1 ? '' : 's'} on discount today</span>
+            </div>
+          )}
+          {menuSections.map(([section, rows]) => (
+            <div key={section}>
+              <p style={{ fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-3)', margin: '0 0 0.5rem 0.25rem' }}>{section}</p>
+              <div style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', overflow: 'hidden' }}>
+                {rows.map((it, i) => {
+                  const deal = it.discount_percent > 0 && it.price != null
+                  return (
+                    <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.8rem 0.9rem', borderTop: i ? '1px solid var(--sep-2)' : 'none', background: deal ? 'rgba(34,197,94,0.05)' : 'transparent' }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-1)' }}>{it.name}</span>
+                          {deal && <span style={{ fontSize: '0.6rem', fontWeight: 800, color: '#fff', background: '#16a34a', padding: '2px 6px', borderRadius: 5 }}>{it.discount_percent}% OFF</span>}
+                        </div>
+                        {it.description && <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', marginTop: 2 }}>{it.description}</div>}
+                      </div>
+                      {it.price != null && (
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                          {deal ? (
+                            <>
+                              <div style={{ fontWeight: 800, color: '#16a34a', fontSize: '0.95rem' }}>₹{Math.round(Number(it.price) * (1 - it.discount_percent / 100))}</div>
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-4)', textDecoration: 'line-through' }}>₹{Number(it.price).toFixed(0)}</div>
+                            </>
+                          ) : <div style={{ fontWeight: 800, color: 'var(--text-1)', fontSize: '0.92rem' }}>₹{Number(it.price).toFixed(0)}</div>}
+                        </div>
+                      )}
+                      {deal && (
+                        <button onClick={() => claimDeal(it)} disabled={claiming === it.id}
+                          style={{ flexShrink: 0, minHeight: 36, padding: '0 0.8rem', borderRadius: 'var(--r-lg)', border: 'none', background: 'var(--text-1)', color: 'var(--bg-1)', fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', opacity: claiming === it.id ? 0.6 : 1 }}>
+                          {claiming === it.id ? '…' : 'Claim'}
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -377,6 +476,23 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
           }}
         >Reserve a spot</button>
       </div>
+
+      {/* Per-item deal claim → coupon code + QR for counter redemption */}
+      {claimed && (
+        <div onClick={() => setClaimed(null)} style={{ position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: 'var(--bg-1)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', maxWidth: 340, width: '100%', padding: '1.5rem', textAlign: 'center' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(34,197,94,0.12)', color: '#16a34a', padding: '4px 10px', borderRadius: 999, fontSize: '0.74rem', fontWeight: 800 }}><Percent size={12} strokeWidth={2.6} /> {claimed.pct}% OFF claimed</div>
+            <h3 style={{ margin: '0.75rem 0 0.15rem', fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-1)' }}>{claimed.item}</h3>
+            {claimed.price != null && <p style={{ margin: 0, color: 'var(--text-3)', fontSize: '0.85rem' }}>Pay <strong style={{ color: '#16a34a' }}>₹{Math.round(claimed.price * (1 - claimed.pct / 100))}</strong> <span style={{ textDecoration: 'line-through' }}>₹{claimed.price.toFixed(0)}</span></p>}
+            <div style={{ margin: '1rem auto', width: 176, height: 176, background: '#fff', borderRadius: 12, padding: 8, boxSizing: 'border-box' }}>
+              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=0&data=${encodeURIComponent(claimed.code)}`} alt="Coupon QR" style={{ width: '100%', height: '100%', display: 'block' }} />
+            </div>
+            <p style={{ margin: 0, fontFamily: 'monospace', fontWeight: 700, fontSize: '1.05rem', letterSpacing: '0.08em', color: 'var(--text-1)' }}>{claimed.code}</p>
+            <p style={{ margin: '0.5rem 0 1rem', fontSize: '0.8rem', color: 'var(--text-3)', lineHeight: 1.5 }}>Show this at the counter — the cafe scans it to apply your discount. <strong>Valid 24h.</strong></p>
+            <button onClick={() => setClaimed(null)} style={{ width: '100%', minHeight: 44, borderRadius: 'var(--r-lg)', border: 'none', background: 'var(--text-1)', color: 'var(--bg-1)', fontFamily: 'var(--font)', fontWeight: 700, cursor: 'pointer' }}>Done</button>
+          </div>
+        </div>
+      )}
     </motion.div>
   )
 }

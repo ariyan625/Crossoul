@@ -1,5 +1,7 @@
 /* Display font for stamps + headlines (free, ~6kb subset) */
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');
+/* Retro theme type — Bricolage Grotesque (characterful contemporary-retro grotesque) */
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap');
 
 /* ================================================================
    CROSSOULS — Apple System Design Tokens
@@ -81,6 +83,9 @@
   --t:           250ms cubic-bezier(0.4,0,0.2,1);
   --t-slow:      360ms cubic-bezier(0.4,0,0.2,1);
 
+  /* Monochrome analytics ink — adapts to theme (brown in retro, ink elsewhere) */
+  --chart-ink: var(--text-1);
+
   /* ── Legacy aliases (keeps old references working) ── */
   --bg-warm-white:       var(--bg);
   --bg-cream:            var(--bg-1);
@@ -97,7 +102,7 @@
 
 /* ── Light Mode tokens (shared by system pref + explicit override) ── */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
+  :root:not([data-theme="dark"]):not([data-theme="retro"]) {
     --bg:       #FFFFFF;
     --bg-1:     #F2F2F7;
     --bg-2:     #FFFFFF;
@@ -162,6 +167,59 @@
   --chat-out-fg: #FFFFFF;
   --chat-in:     #E9E9EB;
   --chat-in-fg:  #1C1C1E;
+  color-scheme: light;
+}
+
+/* ── Retro mode (mint accent · cream paper · ink type · soft elevation) ─
+   Same component classes/structure, swap tokens for a calm,
+   vintage-soft skin. Paired with Light/Dark in Settings. */
+:root[data-theme="retro"] {
+  --bg:       #F5F1E8;
+  --bg-1:     #FBF9F3;
+  --bg-2:     #FFFFFF;
+  --bg-3:     #EFE9D9;
+  --bg-4:     #E2DAC5;
+  --text-1:   #050505;
+  --text-2:   #4A4A4A;
+  --text-3:   #6E6E6E;
+  --text-4:   #999488;
+  --sep:      #DCD5C3;
+  --sep-2:    #E6E1D2;
+  --glass-nav:    rgba(245,241,232,0.80);
+  --glass-card:   rgba(255,255,255,0.86);
+  --glass-modal:  rgba(251,249,243,0.95);
+  --glass-border: rgba(20,20,20,0.08);
+  --glass-border-2: rgba(20,20,20,0.05);
+  --accent:    #CFE3D2;
+  --accent-fg: #050505;
+  --accent-2:  rgba(207,227,210,0.40);
+  --accent-3:  rgba(207,227,210,0.65);
+  --accent-rgb: 124,158,132;          /* mint edge, for rgba(var(--accent-rgb)) selection tints */
+  --accent-edge: #A6C6AB;
+  --chart-ink: #4A3324;               /* warm espresso brown — analytics on cream/white */
+  --font-display: "Bricolage Grotesque", "Archivo Black", system-ui, sans-serif;
+  /* Override the global type token — floods every `fontFamily: var(--font)` inline style */
+  --font: "Bricolage Grotesque", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  /* Soft layered shadows (demo Lite — Soft-UI Evolution) */
+  --shadow-sm: 0 1px 2px rgba(20,20,20,0.06), 0 4px 10px rgba(20,20,20,0.06);
+  --shadow:    0 2px 6px rgba(20,20,20,0.06), 0 10px 24px rgba(20,20,20,0.08);
+  --shadow-lg: 0 4px 14px rgba(20,20,20,0.08), 0 24px 56px rgba(20,20,20,0.12);
+  /* Soft corners (demo Lite) — floods all var(--r-*) usages */
+  --r-xs:   8px;
+  --r-sm:   10px;
+  --r:      12px;
+  --r-lg:   14px;
+  --r-xl:   16px;
+  --r-pill: 100px;
+  --chat-out:    #2563EB;
+  --chat-out-fg: #FFFFFF;
+  --chat-in:     #FFFFFF;
+  --chat-in-fg:  #050505;
+  --bg-warm-white: var(--bg); --bg-cream: var(--bg-1);
+  --text-primary: var(--text-1); --text-secondary: var(--text-2);
+  --charcoal: var(--text-1); --kindred-purple: var(--text-1);
+  --kindred-gradient: var(--text-1); --kindred-purple-light: var(--accent-2);
+  --muted-blue: var(--text-2);
   color-scheme: light;
 }
 
@@ -841,6 +899,30 @@ body.keyboard-open .mobile-content-pad {
 }
 
 
+/* Cafe owner app content padding */
+.cx-cafe-pad { padding: 1rem; }
+
+/* Buzzing comment glyph — hot threads (50+) wiggle gently */
+@keyframes cx-buzz {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-9deg) scale(1.08); }
+  40% { transform: rotate(7deg) scale(1.04); }
+  60% { transform: rotate(-5deg) scale(1.06); }
+  80% { transform: rotate(4deg) scale(1.02); }
+}
+.cx-buzz { animation: cx-buzz 1.8s ease-in-out infinite; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .cx-buzz { animation: none; } }
+
+/* Like pop — satisfying bounce when a heart fills */
+@keyframes cx-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.38); }
+  70% { transform: scale(0.9); }
+  100% { transform: scale(1); }
+}
+.cx-pop { animation: cx-pop 0.32s ease; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .cx-pop { animation: none; } }
+
 /* Stamp holographic shimmer sweep */
 @keyframes stampShimmer {
   0%   { transform: translateX(-100%) skewX(-18deg); opacity: 0; }
@@ -861,4 +943,224 @@ body.keyboard-open .mobile-content-pad {
 @media (prefers-reduced-motion: reduce) {
   .stamp-shimmer::before { animation: none; opacity: 0; }
 }
+
+/* ================================================================
+   RETRO SKIN — demo tri-fusion ported onto the live app
+   Brutal bones (sand hairlines, square-ish) · Glass atmosphere
+   (cream liquid nav/sheets) · Neuro touch (soft inputs).
+   Scoped entirely under [data-theme="retro"] so Light/Dark are
+   untouched. Reaches token-driven styles app-wide + the global
+   structural classes; inline-only cards inherit type/shadow tokens.
+   ================================================================ */
+
+/* Type — Space Grotesk everywhere via --font (set in tokens); headings get weight */
+:root[data-theme="retro"] body,
+:root[data-theme="retro"] input,
+:root[data-theme="retro"] textarea,
+:root[data-theme="retro"] button { font-family: var(--font); }
+:root[data-theme="retro"] h1,
+:root[data-theme="retro"] h2,
+:root[data-theme="retro"] h3 { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.015em; text-transform: uppercase; }
+/* Cafe name overlaid on photo → Bricolage heavy */
+:root[data-theme="retro"] .cx-cafe-name-ov { font-family: var(--font-display) !important; font-weight: 800 !important; }
+
+/* Soft brutalism — round-rect (not circle) buttons/icon-pills, demo Lite */
+:root[data-theme="retro"] button { border-radius: 12px !important; }
+
+/* Cards — sand hairline + soft layered elevation (demo Lite card) */
+:root[data-theme="retro"] .card {
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+:root[data-theme="retro"] .card-shadow { box-shadow: var(--shadow); }
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="retro"] .card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+}
+
+/* Bottom nav — cream liquid glass + sand rim + mint active (glass layer) */
+:root[data-theme="retro"] .bottom-tab-bar {
+  background:
+    linear-gradient(160deg, rgba(255,255,255,0.86) 0%, rgba(250,247,240,0.66) 50%, rgba(207,227,210,0.40) 100%),
+    rgba(245,241,232,0.74);
+  backdrop-filter: blur(28px) saturate(150%);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  border: 1px solid var(--sep);
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.85),
+    0 2px 6px rgba(20,20,20,0.06),
+    0 16px 36px rgba(20,20,20,0.12);
+}
+:root[data-theme="retro"] .bottom-tab-bar::before {
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent);
+}
+/* Tab contrast on the cream nav (base is white-38% for dark glass → invisible here) */
+:root[data-theme="retro"] .bottom-tab-btn { color: var(--text-2); }
+:root[data-theme="retro"] .bottom-tab-btn.active,
+:root[data-theme="retro"] .bottom-tab-btn[aria-current="page"] { color: var(--text-1); }
+
+/* Toast — sand hairline, soft elevation */
+:root[data-theme="retro"] .toast {
+  border: 1px solid var(--sep);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(20,20,20,0.18);
+}
+
+/* (iOS toggle ON already uses var(--accent) inline → mint automatically) */
+
+/* Reaction picker — cream glass + sand rim, soft shadow */
+:root[data-theme="retro"] .reaction-picker {
+  background: rgba(255,255,255,0.88);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid var(--sep);
+  border-radius: 16px;
+  box-shadow: 0 6px 20px rgba(20,20,20,0.14);
+}
+
+/* Inputs — soft corners, mint focus ring (neuro touch) */
+:root[data-theme="retro"] input:not([type="range"]),
+:root[data-theme="retro"] textarea {
+  border-radius: 12px;
+}
+:root[data-theme="retro"] input:not([type="range"]):focus,
+:root[data-theme="retro"] textarea:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(124,158,132,0.35);
+}
+
+/* Selection / accent text stays ink-legible on mint */
+:root[data-theme="retro"] ::selection { background: var(--accent-3); color: var(--text-1); }
+
+/* Generic card hook — any inline-styled card container tagged .cx-card gets
+   the demo treatment (Lite: sand hairline + soft shadow; Loud: ink + hard). */
+:root[data-theme="retro"] .cx-card {
+  border: 1px solid var(--sep) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-sm);
+  background: var(--bg-2);
+}
+:root[data-theme="retro"][data-retro="loud"] .cx-card {
+  border: 2px solid var(--text-1) !important;
+  border-radius: 4px !important;
+  box-shadow: var(--shadow);
+}
+
+/* Feed list → cards (the live feed is a separator list; retro makes each a card) */
+:root[data-theme="retro"] .cx-feed-post {
+  border: 1px solid var(--sep) !important;
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  background: var(--bg-2) !important;
+  margin: 0 10px 12px;
+}
+:root[data-theme="retro"][data-retro="loud"] .cx-feed-post {
+  border: 2px solid var(--text-1) !important;
+  border-radius: 4px;
+  box-shadow: var(--shadow);
+}
+
+/* Places: cafe tag chips → mint, uppercase, rounded-rect (demo) */
+:root[data-theme="retro"] .cx-cafe-tag {
+  background: var(--accent) !important;
+  color: var(--text-1) !important;
+  border: 1px solid var(--accent-edge) !important;
+  border-radius: 7px !important;
+  text-transform: uppercase;
+  font-weight: 800 !important;
+  letter-spacing: 0.04em !important;
+}
+/* Loud: hard-square the hero rating badge + tags */
+:root[data-theme="retro"][data-retro="loud"] .cx-cafe-rating { border-radius: 3px !important; border: 2px solid var(--text-1); }
+:root[data-theme="retro"][data-retro="loud"] .cx-cafe-tag { border-radius: 3px !important; border: 2px solid var(--text-1) !important; }
+
+/* Circles: name in display font */
+:root[data-theme="retro"] .cx-circle-name { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.01em; }
+
+/* Chat inbox rows → card rows (demo b-row) */
+:root[data-theme="retro"] .cx-conv-row {
+  border: 1px solid var(--sep) !important;
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  margin: 0 8px 8px;
+}
+:root[data-theme="retro"][data-retro="loud"] .cx-conv-row {
+  border: 2px solid var(--text-1) !important;
+  border-radius: 4px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── Profile screen — EXACT match to demo ProfileMock (Lite) ── */
+/* Container width: demo is 480, not 680 */
+:root[data-theme="retro"] .cx-profile-root { max-width: 480px !important; }
+/* Hero wrapper overhang: demo marginBottom 60 */
+:root[data-theme="retro"] .cx-hero-wrap { margin-bottom: 60px !important; }
+/* Hero cover: 190 tall, sand hairline, soft shadow, 14px corners */
+:root[data-theme="retro"] .cx-hero-cover {
+  height: 190px !important;
+  border: 1px solid var(--sep);
+  border-radius: 14px !important;
+  box-shadow: var(--shadow);
+}
+/* Avatar: 100x100, left 12 / bottom -46, squared 14, sand border, soft drop */
+:root[data-theme="retro"] .cx-avatar {
+  width: 100px !important; height: 100px !important;
+  left: 12px !important; bottom: -46px !important;
+  border-radius: 14px !important;
+  border: 2px solid var(--sep) !important;
+  box-shadow: var(--shadow) !important;
+}
+:root[data-theme="retro"] .cx-avatar img { border-radius: 10px; }
+/* Name: Bricolage Grotesque heavy, 1.9rem (demo b-display) */
+:root[data-theme="retro"] .cx-name {
+  font-family: var(--font-display) !important;
+  font-size: 1.9rem !important; font-weight: 800 !important;
+  letter-spacing: -0.02em !important; line-height: 0.95 !important;
+}
+/* Stat numbers: Bricolage heavy 1.4rem; labels 0.56rem uppercase */
+:root[data-theme="retro"] .cx-stat-num {
+  font-family: var(--font-display) !important;
+  font-size: 1.4rem !important; font-weight: 800 !important;
+}
+:root[data-theme="retro"] .cx-stat-label { font-size: 0.56rem !important; font-weight: 800 !important; letter-spacing: 0.04em !important; }
+/* Stat strip: lift like a Lite card */
+:root[data-theme="retro"] .cx-stat-strip { box-shadow: var(--shadow-sm); }
+/* Chips → rounded-rect tags (not full pills) */
+:root[data-theme="retro"] .cx-chip { border-radius: 8px !important; }
+/* Tabs → rounded-rect frame + squared segments, 0.78rem uppercase */
+:root[data-theme="retro"] .cx-tabs { border-radius: 12px !important; }
+:root[data-theme="retro"] .cx-tabs button { border-radius: 8px !important; font-size: 0.78rem !important; text-transform: uppercase; }
+
+/* ================================================================
+   RETRO · LOUD — brutal hard treatment (demo Loud).
+   Geometry/type stay (set by the Lite rules above); only corners,
+   shadows + borders harden. Activated by data-retro="loud".
+   ================================================================ */
+:root[data-theme="retro"][data-retro="loud"] {
+  /* Hard offset ink shadows */
+  --shadow-sm: 2px 2px 0 rgba(5,5,5,0.88);
+  --shadow:    4px 4px 0 rgba(5,5,5,0.90);
+  --shadow-lg: 6px 6px 0 rgba(5,5,5,0.92);
+  /* Sharp corners */
+  --r-xs: 2px; --r-sm: 3px; --r: 4px; --r-lg: 4px; --r-xl: 6px; --r-pill: 6px;
+}
+/* Square all buttons hard */
+:root[data-theme="retro"][data-retro="loud"] button { border-radius: 4px !important; }
+/* Cards / nav / surfaces → ink border + hard offset shadow */
+:root[data-theme="retro"][data-retro="loud"] .card { border: 2px solid var(--text-1); border-radius: 4px; box-shadow: var(--shadow); }
+:root[data-theme="retro"][data-retro="loud"] .bottom-tab-bar { border: 2px solid var(--text-1); border-radius: 6px; box-shadow: var(--shadow); }
+:root[data-theme="retro"][data-retro="loud"] .toast { border: 2px solid var(--text-1); border-radius: 4px; box-shadow: 4px 4px 0 var(--accent-edge); }
+:root[data-theme="retro"][data-retro="loud"] .reaction-picker { border: 2px solid var(--text-1); border-radius: 5px; box-shadow: var(--shadow); }
+:root[data-theme="retro"][data-retro="loud"] input:not([type="range"]),
+:root[data-theme="retro"][data-retro="loud"] textarea { border-radius: 3px; }
+/* Profile hooks → squared ink-framed brutal */
+:root[data-theme="retro"][data-retro="loud"] .cx-hero-cover { border: 3px solid var(--text-1) !important; border-radius: 6px !important; box-shadow: var(--shadow-lg) !important; }
+:root[data-theme="retro"][data-retro="loud"] .cx-avatar { border: 4px solid var(--text-1) !important; border-radius: 6px !important; box-shadow: var(--shadow) !important; }
+:root[data-theme="retro"][data-retro="loud"] .cx-avatar img { border-radius: 2px; }
+:root[data-theme="retro"][data-retro="loud"] .cx-stat-strip { border: 2px solid var(--text-1) !important; border-radius: 4px !important; box-shadow: var(--shadow) !important; }
+:root[data-theme="retro"][data-retro="loud"] .cx-tabs { border: 2px solid var(--text-1) !important; border-radius: 4px !important; box-shadow: var(--shadow-sm) !important; }
+:root[data-theme="retro"][data-retro="loud"] .cx-tabs button { border-radius: 0 !important; }
+:root[data-theme="retro"][data-retro="loud"] .cx-chip { border: 2px solid var(--text-1) !important; border-radius: 3px !important; }
 

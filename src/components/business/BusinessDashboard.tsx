@@ -102,7 +102,7 @@ const QRScanModal: React.FC<{ onClose: () => void; onCode: (code: string) => voi
 // ── friendly section ─────────────────────────────────────────
 const Section: React.FC<{ icon: React.ReactNode; title: string; subtitle?: string; children: React.ReactNode; pad?: string }> =
   ({ icon, title, subtitle, children, pad = '1.125rem' }) => (
-  <section style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: pad }}>
+  <section className="cx-card" style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: pad }}>
     <div style={{ marginBottom: '0.875rem' }}>
       <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-1)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', letterSpacing: '-0.01em' }}>
         <span style={{ display: 'flex', alignItems: 'center', color: 'var(--text-2)' }}>{icon}</span>{title}
@@ -128,6 +128,7 @@ const BusinessDashboard: React.FC = () => {
   const [isRedeeming, setIsRedeeming] = useState(false)
   const [redeemError, setRedeemError] = useState<string | null>(null)
   const [redeemSuccess, setRedeemSuccess] = useState(false)
+  const [redeemInfo, setRedeemInfo] = useState<{ item: string | null; pct: number } | null>(null)
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
   const [uploadingCover, setUploadingCover] = useState(false)
   const [uploadingPhotos, setUploadingPhotos] = useState(false)
@@ -228,6 +229,42 @@ const BusinessDashboard: React.FC = () => {
     }
   }, [reservations, redeemed, today])
 
+  // ── real insights — derived from reservations + redeemed (no extra queries) ──
+  const analytics = useMemo(() => {
+    const today0 = new Date(); today0.setHours(0, 0, 0, 0)
+    const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+    // Reservations per day, last 7 days (excludes cancelled)
+    const resByDay = Array(7).fill(0)
+    const dayLabels: string[] = []
+    for (let i = 6; i >= 0; i--) { const d = new Date(today0); d.setDate(today0.getDate() - i); dayLabels.push(DOW[d.getDay()]) }
+    reservations.forEach(r => {
+      if (r.status === 'cancelled') return
+      const d = new Date(r.scheduled_at); d.setHours(0, 0, 0, 0)
+      const diff = Math.round((today0.getTime() - d.getTime()) / 86400000)
+      if (diff >= 0 && diff <= 6) resByDay[6 - diff]++
+    })
+    // Redemptions per week, last 4 weeks
+    const redByWeek = Array(4).fill(0)
+    redeemed.forEach(c => {
+      const diffW = Math.floor((today0.getTime() - new Date(c.redeemed_at).getTime()) / (86400000 * 7))
+      if (diffW >= 0 && diffW < 4) redByWeek[3 - diffW]++
+    })
+    // Peak booking times — 4-hour buckets
+    const hourBuckets = Array(6).fill(0)
+    const bucketLabels = ['12a', '4a', '8a', '12p', '4p', '8p']
+    reservations.forEach(r => {
+      if (r.status === 'cancelled') return
+      hourBuckets[Math.floor(new Date(r.scheduled_at).getHours() / 4)]++
+    })
+    const peakMax = Math.max(...hourBuckets)
+    const peakLabel = peakMax > 0 ? ['12–4am', '4–8am', '8am–12pm', '12–4pm', '4–8pm', '8pm–12am'][hourBuckets.indexOf(peakMax)] : '—'
+    return {
+      resByDay, dayLabels, redByWeek, hourBuckets, bucketLabels, peakLabel,
+      totalRes7: resByDay.reduce((a, b) => a + b, 0),
+      totalRed4: redByWeek.reduce((a, b) => a + b, 0),
+    }
+  }, [reservations, redeemed])
+
   // ── reservation status ─────────────────────────────────────
   const setResStatus = async (id: string, status: Reservation['status']) => {
     await supabase.from('reservations').update({ status }).eq('id', id)
@@ -299,12 +336,14 @@ const BusinessDashboard: React.FC = () => {
     const { data: coupon, error } = await supabase.from('coupons').select('*').eq('code', code).eq('cafe_id', cafe.id).maybeSingle()
     if (error || !coupon) setRedeemError('Hmm, that code doesn\'t match.')
     else if (coupon.is_redeemed) setRedeemError('This one was already used.')
+    else if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) setRedeemError('This deal has expired.')
     else {
       const { error: upErr } = await supabase.from('coupons')
         .update({ is_redeemed: true, redeemed_at: new Date().toISOString() }).eq('id', coupon.id)
       if (!upErr) {
+        setRedeemInfo(coupon.discount_percent ? { item: coupon.item_name ?? null, pct: coupon.discount_percent } : null)
         setRedeemSuccess(true); setRedemptionCode(''); fetchAll()
-        setTimeout(() => setRedeemSuccess(false), 3500)
+        setTimeout(() => setRedeemSuccess(false), 4000)
       } else setRedeemError(upErr.message)
     }
     setIsRedeeming(false)
@@ -409,7 +448,7 @@ const BusinessDashboard: React.FC = () => {
           }}><QrCode size={20} /></button>
         </div>
         {redeemError && <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#DC2626', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.45rem' }}><AlertCircle size={14} />{redeemError}</div>}
-        {redeemSuccess && <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#059669', fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.45rem' }}><CheckCircle2 size={16} />Done. Apply {cafe.discount_percent}% off their bill.</div>}
+        {redeemSuccess && <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#059669', fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.45rem' }}><CheckCircle2 size={16} />{redeemInfo?.item ? `Done — ${redeemInfo.pct}% off ${redeemInfo.item}.` : redeemInfo ? `Done — ${redeemInfo.pct}% off.` : `Done. Apply ${cafe.discount_percent}% off their bill.`}</div>}
         <button
           onClick={() => handleRedeem()}
           disabled={isRedeeming || !redemptionCode}
@@ -425,7 +464,7 @@ const BusinessDashboard: React.FC = () => {
 
       {/* ── This week + Top fan ── */}
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : '1fr 1fr', gap: '0.875rem' }}>
-        <div style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', padding: '1.125rem' }}>
+        <div className="cx-card" style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', padding: '1.125rem' }}>
           <p style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-3)', letterSpacing: '0.05em', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
             <PartyPopper size={13} color="#7C3AED" /> THIS WEEK
           </p>
@@ -435,7 +474,7 @@ const BusinessDashboard: React.FC = () => {
           <p style={{ fontSize: '1.1rem', fontWeight: 800, color: '#10B981', margin: 0 }}>{stats.weekRedemptions} <span style={{ fontSize: '0.78rem', color: 'var(--text-3)', fontWeight: 600 }}>discounts used</span></p>
         </div>
 
-        <div style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', padding: '1.125rem' }}>
+        <div className="cx-card" style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', padding: '1.125rem' }}>
           <p style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-3)', letterSpacing: '0.05em', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
             <Trophy size={13} color="#F59E0B" /> TOP FAN
           </p>
@@ -465,6 +504,83 @@ const BusinessDashboard: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* ── Insights (real, monochrome) ── */}
+      <Section icon={<Zap size={16} strokeWidth={2.2} />} title="Insights" subtitle="Live from your bookings & redemptions">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          {/* Reservations · last 7 days */}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: '0.55rem' }}>
+              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Reservations · 7 days</span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--chart-ink)' }}>{analytics.totalRes7}</span>
+            </div>
+            {(() => {
+              const max = Math.max(...analytics.resByDay, 1)
+              return (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '5px', height: 60 }}>
+                    {analytics.resByDay.map((c, i) => (
+                      <div key={i} title={`${c} booking${c === 1 ? '' : 's'}`}
+                        style={{ flex: 1, borderRadius: 3, background: 'var(--chart-ink)', height: `${(c / max) * 100}%`, opacity: c === 0 ? 0.12 : 0.35 + (c / max) * 0.65, minHeight: 3, transition: 'height 0.4s ease' }} />
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: '5px', marginTop: 6 }}>
+                    {analytics.dayLabels.map((d, i) => <span key={i} style={{ flex: 1, textAlign: 'center', fontSize: '0.58rem', color: 'var(--text-4)', fontWeight: 600 }}>{d}</span>)}
+                  </div>
+                </>
+              )
+            })()}
+          </div>
+
+          {/* Redemptions · last 4 weeks */}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: '0.55rem' }}>
+              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Redemptions · 4 weeks</span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--chart-ink)' }}>{analytics.totalRed4}</span>
+            </div>
+            {(() => {
+              const max = Math.max(...analytics.redByWeek, 1)
+              const labels = ['3w', '2w', '1w', 'now']
+              return (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px', height: 52 }}>
+                    {analytics.redByWeek.map((c, i) => (
+                      <div key={i} title={`${c} redeemed`}
+                        style={{ flex: 1, borderRadius: 3, background: 'var(--chart-ink)', height: `${(c / max) * 100}%`, opacity: c === 0 ? 0.12 : 0.4 + (c / max) * 0.6, minHeight: 3, transition: 'height 0.4s ease' }} />
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: 6 }}>
+                    {labels.map((d, i) => <span key={i} style={{ flex: 1, textAlign: 'center', fontSize: '0.58rem', color: 'var(--text-4)', fontWeight: 600 }}>{d}</span>)}
+                  </div>
+                </>
+              )
+            })()}
+          </div>
+
+          {/* Peak booking times */}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: '0.55rem' }}>
+              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Peak times</span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--chart-ink)' }}>{analytics.peakLabel}</span>
+            </div>
+            {(() => {
+              const max = Math.max(...analytics.hourBuckets, 1)
+              return (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: 48 }}>
+                    {analytics.hourBuckets.map((c, i) => (
+                      <div key={i} style={{ flex: 1, borderRadius: 3, background: 'var(--chart-ink)', height: `${(c / max) * 100}%`, opacity: c === 0 ? 0.12 : 0.35 + (c / max) * 0.65, minHeight: 3, transition: 'height 0.4s ease' }} />
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', marginTop: 6 }}>
+                    {analytics.bucketLabels.map((d, i) => <span key={i} style={{ flex: 1, textAlign: 'center', fontSize: '0.56rem', color: 'var(--text-4)', fontWeight: 600 }}>{d}</span>)}
+                  </div>
+                </>
+              )
+            })()}
+          </div>
+        </div>
+      </Section>
 
       {/* ── Bookings list ── */}
       <Section

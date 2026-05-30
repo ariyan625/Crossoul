@@ -3,13 +3,21 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Lock, Unlock, Plus, Users, ChevronRight, ArrowLeft,
   Shield, Clock, UserCheck, UserX, Copy, RefreshCw, KeyRound,
-  Search, X, Check,
+  Search, X, Check, LayoutDashboard,
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../shared/Toast'
 import PostDraft from '../social/PostDraft'
 import PostList from '../social/PostList'
+
+// Each circle gets a stable colour identity (demo Circles vibe) — hashed from id.
+const CIRCLE_COLORS = ['#16A34A', '#2563EB', '#E11D48', '#F59E0B', '#7C3AED', '#0EA5E9', '#DB2777', '#059669']
+function circleColor(id: string): string {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
+  return CIRCLE_COLORS[h % CIRCLE_COLORS.length]
+}
 
 interface CloseCircle {
   id: string
@@ -30,7 +38,16 @@ interface PendingMember {
   users: { username: string }[]
 }
 
-type Screen = 'list' | 'create' | 'passcode' | 'inside' | 'discover'
+interface CircleAnalytics {
+  postCount: number
+  activity: number[]        // posts per day, last 7 days (oldest → newest)
+  dayLabels: string[]
+  growth: number[]          // cumulative member count at 12 weekly checkpoints
+  growthDelta: number
+  engagement: { posts: number; reactions: number; replies: number }
+}
+
+type Screen = 'list' | 'create' | 'passcode' | 'inside' | 'discover' | 'dashboard'
 
 interface DiscoverCircle {
   id: string
@@ -50,7 +67,6 @@ interface WhisperViewProps {
 }
 
 // ── Fake analytics bars (replaced with real data later) ──
-const MOCK_BARS = [22, 35, 18, 48, 62, 44, 70]
 
 const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }) => {
   const { user } = useAuth()
@@ -62,6 +78,8 @@ const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }
   const [passcodeInput, setPasscodeInput] = useState('')
   const [passcodeError, setPasscodeError] = useState(false)
   const [pendingMembers, setPendingMembers] = useState<PendingMember[]>([])
+  const [analytics, setAnalytics] = useState<CircleAnalytics | null>(null)
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
 
   // Create form
   const [createName, setCreateName] = useState('')
@@ -142,6 +160,60 @@ const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }
       users: [{ username: uMap.get(r.user_id) ?? 'Unknown' }],
     })))
   }
+
+  // Real circle analytics — posts/day, cumulative member growth, reactions + replies
+  const fetchAnalytics = useCallback(async (circleId: string) => {
+    setAnalyticsLoading(true)
+    try {
+      const [{ data: posts }, { data: members }] = await Promise.all([
+        supabase.from('posts').select('id, created_at').eq('circle_id', circleId),
+        supabase.from('close_circle_members').select('joined_at').eq('circle_id', circleId).eq('status', 'member'),
+      ])
+      const postIds = (posts ?? []).map((p: any) => p.id)
+
+      // Activity — posts per day over the last 7 days
+      const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+      const today = new Date(); today.setHours(0, 0, 0, 0)
+      const activity = Array(7).fill(0)
+      const dayLabels: string[] = []
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(today); d.setDate(today.getDate() - i)
+        dayLabels.push(DOW[d.getDay()])
+      }
+      ;(posts ?? []).forEach((p: any) => {
+        const d = new Date(p.created_at); d.setHours(0, 0, 0, 0)
+        const diff = Math.round((today.getTime() - d.getTime()) / 86400000)
+        if (diff >= 0 && diff <= 6) activity[6 - diff]++
+      })
+
+      // Member growth — cumulative members at each of the last 12 week-ends
+      const growth: number[] = []
+      for (let w = 11; w >= 0; w--) {
+        const end = new Date(today); end.setDate(today.getDate() - w * 7); end.setHours(23, 59, 59, 999)
+        growth.push((members ?? []).filter((m: any) => m.joined_at && new Date(m.joined_at) <= end).length)
+      }
+      const growthDelta = growth[growth.length - 1] - growth[0]
+
+      // Engagement — reactions (likes) + replies (comments) on this circle's posts
+      let reactions = 0, replies = 0
+      if (postIds.length) {
+        const [{ count: rc }, { count: cc }] = await Promise.all([
+          supabase.from('post_likes').select('post_id', { count: 'exact', head: true }).in('post_id', postIds),
+          supabase.from('comments').select('id', { count: 'exact', head: true }).in('post_id', postIds),
+        ])
+        reactions = rc ?? 0; replies = cc ?? 0
+      }
+
+      setAnalytics({
+        postCount: postIds.length,
+        activity, dayLabels,
+        growth, growthDelta,
+        engagement: { posts: postIds.length, reactions, replies },
+      })
+    } finally {
+      setAnalyticsLoading(false)
+    }
+  }, [])
 
   const handleSelectCircle = (circle: CloseCircle) => {
     setSelected(circle)
@@ -357,6 +429,7 @@ const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }
         {!loading && circles.map((circle, i) => (
           <motion.button
             key={circle.id}
+            className="cx-card cx-circle-card"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.06 }}
@@ -369,22 +442,22 @@ const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }
               transition: 'border-color 0.15s, background 0.15s',
               fontFamily: 'var(--font)',
             }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--sep)'; e.currentTarget.style.background = 'var(--bg-3)' }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--sep-2)'; e.currentTarget.style.background = 'var(--bg-2)' }}
+            onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-3)' }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'var(--bg-2)' }}
           >
-            {/* Avatar */}
+            {/* Colour identity square */}
             <div style={{
               width: 44, height: 44, borderRadius: 'var(--r-lg)',
-              background: 'linear-gradient(135deg, #A78BFA 0%, #818cf8 100%)',
+              background: circleColor(circle.id),
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              flexShrink: 0, fontSize: '1.1rem', fontWeight: '700', color: '#fff',
+              flexShrink: 0, fontSize: '1.1rem', fontWeight: '800', color: '#fff',
             }}>
-              {circle.name[0]?.toUpperCase()}
+              {circle.is_locked ? <Lock size={18} strokeWidth={2.4} /> : circle.name[0]?.toUpperCase()}
             </div>
 
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <span style={{ fontWeight: '600', fontSize: '0.9rem', color: 'var(--text-1)' }}>
+                <span className="cx-circle-name" style={{ fontWeight: '700', fontSize: '0.95rem', color: 'var(--text-1)' }}>
                   {circle.name}
                 </span>
                 {circle.is_locked && <Lock size={11} strokeWidth={2} color="var(--text-3)" />}
@@ -750,7 +823,26 @@ const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }
             {selected.member_count ?? 0} members{selected.is_locked ? ' · 🔒 Private' : ''}
           </p>
         </div>
-        {/* Invite code copy */}
+        {/* Owner: dashboard entry + invite code */}
+        {selected.creator_id === user?.id && (
+          <button
+            onClick={() => { setScreen('dashboard'); fetchAnalytics(selected.id) }}
+            title="Circle dashboard"
+            style={{
+              position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              width: 36, height: 36, borderRadius: 'var(--r-sm)',
+              border: '1px solid var(--sep-2)', background: 'var(--bg-2)',
+              color: 'var(--text-2)', cursor: 'pointer', flexShrink: 0,
+            }}
+          >
+            <LayoutDashboard size={16} strokeWidth={2} />
+            {pendingMembers.length > 0 && (
+              <span style={{ position: 'absolute', top: -5, right: -5, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 'var(--r-pill)', background: '#FB923C', color: '#fff', fontSize: '0.6rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {pendingMembers.length}
+              </span>
+            )}
+          </button>
+        )}
         {selected.invite_code && selected.creator_id === user?.id && (
           <button
             onClick={() => copyInviteCode(selected.invite_code!)}
@@ -767,105 +859,166 @@ const WhisperView: React.FC<WhisperViewProps> = ({ onNavigate, initialCircleId }
         )}
       </div>
 
-      {/* Owner: pending approvals — always shown first for circle owners */}
-      {selected.creator_id === user?.id && (
-        <div style={{ background: 'rgba(251,146,60,0.07)', borderRadius: 'var(--r-lg)', border: '1px solid rgba(251,146,60,0.22)', padding: '0.875rem 1rem' }}>
-          <p style={{ fontWeight: '700', fontSize: '0.85rem', color: '#FB923C', marginBottom: pendingMembers.length > 0 ? '0.75rem' : 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <Clock size={14} strokeWidth={2} />
-            Join Requests
-            {pendingMembers.length > 0 && (
-              <span style={{ marginLeft: 'auto', background: '#FB923C', color: '#fff', borderRadius: 'var(--r-pill)', fontSize: '0.68rem', fontWeight: '800', padding: '0.1rem 0.45rem' }}>
-                {pendingMembers.length}
-              </span>
-            )}
-          </p>
-          {pendingMembers.length === 0 ? (
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-4)', margin: 0 }}>No pending requests right now.</p>
-          ) : (
-            pendingMembers.map(m => (
-              <div key={m.user_id} style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.5rem' }}>
-                <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--bg-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-2)', flexShrink: 0 }}>
-                  {m.users?.[0]?.username?.[0]?.toUpperCase()}
-                </div>
-                <span style={{ flex: 1, fontSize: '0.875rem', fontWeight: '500', color: 'var(--text-1)' }}>@{m.users?.[0]?.username}</span>
-                <button
-                  onClick={() => handleApprove(m.user_id, true)}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'rgba(52,211,153,0.15)', color: '#34D399', cursor: 'pointer' }}
-                  title="Approve"
-                >
-                  <UserCheck size={16} strokeWidth={2} />
-                </button>
-                <button
-                  onClick={() => handleApprove(m.user_id, false)}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'rgba(239,68,68,0.1)', color: 'var(--red)', cursor: 'pointer' }}
-                  title="Decline"
-                >
-                  <UserX size={16} strokeWidth={2} />
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-
-      {/* Stats dashboard */}
-      <div style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: '1rem', overflow: 'hidden' }}>
-        {/* Stat pills */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginBottom: '1rem' }}>
-          {[
-            { label: 'Members', value: selected.member_count ?? 0, color: '#A78BFA' },
-            { label: 'Pending', value: selected.pending_count ?? 0, color: '#FB923C' },
-            { label: 'Posts', value: '—', color: '#34D399' },
-          ].map(stat => (
-            <div key={stat.label} style={{
-              background: 'var(--bg-3)', borderRadius: 'var(--r-lg)',
-              padding: '0.625rem 0.75rem', textAlign: 'center',
-            }}>
-              <p style={{ margin: 0, fontWeight: '700', fontSize: '1.2rem', color: stat.color }}>{stat.value}</p>
-              <p style={{ margin: '0.1rem 0 0', fontSize: '0.65rem', color: 'var(--text-3)', fontWeight: '500', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{stat.label}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* Activity bar chart */}
-        <div>
-          <p style={{ fontSize: '0.7rem', fontWeight: '600', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
-            Activity · Last 7 days
-          </p>
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: 48 }}>
-            {MOCK_BARS.map((h, i) => (
-              <motion.div
-                key={i}
-                initial={{ height: 0 }}
-                animate={{ height: `${h}%` }}
-                transition={{ delay: i * 0.07, duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
-                style={{
-                  flex: 1, borderRadius: 4,
-                  background: `linear-gradient(to top, #A78BFA, #818cf8)`,
-                  opacity: 0.4 + (h / 100) * 0.6,
-                  minHeight: 4,
-                }}
-              />
-            ))}
-          </div>
-          <p style={{ fontSize: '0.65rem', color: 'var(--text-4)', marginTop: '0.5rem', textAlign: 'center' }}>
-            📊 Full analytics coming soon
-          </p>
-        </div>
-      </div>
-
-
-      {/* Refresh button */}
-      <button
-        onClick={() => { fetchCircles(); if (selected.creator_id === user?.id) fetchPending(selected.id) }}
-        style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', fontFamily: 'var(--font)', fontSize: '0.78rem', alignSelf: 'flex-end', padding: '0.25rem' }}
-      >
-        <RefreshCw size={12} strokeWidth={2} /> Refresh
-      </button>
-
-      {/* Circle feed */}
+      {/* Circle feed — the circle view is now just the conversation */}
       <PostDraft campusId="global" circleId={selected.id} onPostCreated={() => {}} />
       <PostList campusId="" circleId={selected.id} onNavigate={onNavigate} />
+    </motion.div>
+  )
+
+  // DASHBOARD — owner-only management surface, split out of the circle view
+  if (screen === 'dashboard' && selected) return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ display: 'flex', flexDirection: 'column', gap: '0.875rem' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <button
+          onClick={() => setScreen('inside')}
+          style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', display: 'flex', padding: '0.25rem', borderRadius: 'var(--r-sm)' }}
+        >
+          <ArrowLeft size={18} strokeWidth={2} />
+        </button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 style={{ fontSize: '1rem', fontWeight: '700', color: 'var(--text-1)', margin: 0, letterSpacing: '-0.02em' }}>Circle Dashboard</h2>
+          <p style={{ fontSize: '0.72rem', color: 'var(--text-3)', margin: 0 }}>{selected.name}</p>
+        </div>
+        <button
+          onClick={() => { fetchCircles(); fetchPending(selected.id); fetchAnalytics(selected.id) }}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', fontFamily: 'var(--font)', fontSize: '0.78rem', padding: '0.25rem' }}
+        >
+          <RefreshCw size={12} strokeWidth={2} /> Refresh
+        </button>
+      </div>
+
+      {/* Join Requests (monochrome) */}
+      <div style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-lg)', border: '1px solid var(--sep-2)', padding: '0.875rem 1rem' }}>
+        <p style={{ fontWeight: '700', fontSize: '0.85rem', color: 'var(--text-1)', marginBottom: pendingMembers.length > 0 ? '0.75rem' : 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <Clock size={14} strokeWidth={2} color="var(--chart-ink)" />
+          Join Requests
+          {pendingMembers.length > 0 && (
+            <span style={{ marginLeft: 'auto', background: 'var(--chart-ink)', color: 'var(--bg-2)', borderRadius: 'var(--r-pill)', fontSize: '0.68rem', fontWeight: '800', padding: '0.1rem 0.45rem' }}>
+              {pendingMembers.length}
+            </span>
+          )}
+        </p>
+        {pendingMembers.length === 0 ? (
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-4)', margin: 0 }}>No pending requests right now.</p>
+        ) : (
+          pendingMembers.map(m => (
+            <div key={m.user_id} style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.5rem' }}>
+              <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--bg-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-2)', flexShrink: 0 }}>
+                {m.users?.[0]?.username?.[0]?.toUpperCase()}
+              </div>
+              <span style={{ flex: 1, fontSize: '0.875rem', fontWeight: '500', color: 'var(--text-1)' }}>@{m.users?.[0]?.username}</span>
+              <button
+                onClick={() => handleApprove(m.user_id, true)}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'var(--chart-ink)', color: 'var(--bg-2)', cursor: 'pointer' }}
+                title="Approve"
+              >
+                <UserCheck size={16} strokeWidth={2.4} />
+              </button>
+              <button
+                onClick={() => handleApprove(m.user_id, false)}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: '50%', border: '1px solid var(--sep)', background: 'transparent', color: 'var(--text-3)', cursor: 'pointer' }}
+                title="Decline"
+              >
+                <UserX size={16} strokeWidth={2} />
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Stat tiles (real, monochrome) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
+        {[
+          { label: 'Members', value: selected.member_count ?? 0 },
+          { label: 'Pending', value: selected.pending_count ?? 0 },
+          { label: 'Posts', value: analytics ? analytics.postCount : '—' },
+        ].map(stat => (
+          <div key={stat.label} style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)', padding: '0.7rem 0.5rem', textAlign: 'center' }}>
+            <p style={{ margin: 0, fontWeight: '800', fontSize: '1.4rem', color: 'var(--chart-ink)', fontFamily: 'var(--font)' }}>{stat.value}</p>
+            <p style={{ margin: '0.15rem 0 0', fontSize: '0.6rem', color: 'var(--text-3)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{stat.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {analyticsLoading && !analytics ? (
+        <div style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: '2rem', textAlign: 'center', color: 'var(--text-3)', fontSize: '0.82rem' }}>
+          Crunching analytics…
+        </div>
+      ) : analytics && (
+        <>
+          {/* Activity · last 7 days (real posts/day) */}
+          <div style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+              <p style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em', margin: 0 }}>Activity · Last 7 days</p>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--chart-ink)' }}>{analytics.activity.reduce((a, b) => a + b, 0)} posts</span>
+            </div>
+            {(() => {
+              const max = Math.max(...analytics.activity, 1)
+              return (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '5px', height: 64 }}>
+                    {analytics.activity.map((c, i) => (
+                      <motion.div key={i} initial={{ height: 0 }} animate={{ height: `${(c / max) * 100}%` }} transition={{ delay: i * 0.06, duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+                        title={`${c} post${c === 1 ? '' : 's'}`}
+                        style={{ flex: 1, borderRadius: 3, background: 'var(--chart-ink)', opacity: c === 0 ? 0.12 : 0.35 + (c / max) * 0.65, minHeight: 3 }} />
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: '5px', marginTop: 6 }}>
+                    {analytics.dayLabels.map((d, i) => <span key={i} style={{ flex: 1, textAlign: 'center', fontSize: '0.58rem', color: 'var(--text-4)', fontWeight: 600 }}>{d}</span>)}
+                  </div>
+                </>
+              )
+            })()}
+          </div>
+
+          {/* Member growth · 12 weeks (real cumulative joins) */}
+          <div style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+              <p style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em', margin: 0 }}>Member Growth · 12 wks</p>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--chart-ink)' }}>{analytics.growthDelta >= 0 ? '+' : ''}{analytics.growthDelta}</span>
+            </div>
+            {(() => {
+              const max = Math.max(...analytics.growth, 1)
+              const pts = analytics.growth.map((v, i) => `${(i / (analytics.growth.length - 1)) * 100},${100 - (v / max) * 86 - 7}`).join(' ')
+              return (
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ width: '100%', height: 60, display: 'block' }}>
+                  <polygon points={`0,100 ${pts} 100,100`} fill="var(--chart-ink)" opacity="0.10" />
+                  <polyline points={pts} fill="none" stroke="var(--chart-ink)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+                </svg>
+              )
+            })()}
+          </div>
+
+          {/* Engagement (real likes + comments) */}
+          <div style={{ background: 'var(--bg-2)', borderRadius: 'var(--r-xl)', border: '1px solid var(--sep-2)', padding: '1rem' }}>
+            <p style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 0.7rem' }}>Engagement</p>
+            {(() => {
+              const e = analytics.engagement
+              const rows = [
+                { label: 'Posts', val: e.posts },
+                { label: 'Reactions', val: e.reactions },
+                { label: 'Replies', val: e.replies },
+              ]
+              const emax = Math.max(e.posts, e.reactions, e.replies, 1)
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  {rows.map((row, i) => (
+                    <div key={row.label} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                      <span style={{ width: 70, fontSize: '0.72rem', color: 'var(--text-2)', fontWeight: 600 }}>{row.label}</span>
+                      <div style={{ flex: 1, height: 8, borderRadius: 'var(--r-pill)', background: 'var(--bg-3)', overflow: 'hidden' }}>
+                        <motion.div initial={{ width: 0 }} animate={{ width: `${(row.val / emax) * 100}%` }} transition={{ delay: 0.1 + i * 0.08, duration: 0.5, ease: [0.4, 0, 0.2, 1] }}
+                          style={{ height: '100%', background: 'var(--chart-ink)', opacity: 1 - i * 0.22, borderRadius: 'var(--r-pill)' }} />
+                      </div>
+                      <span style={{ width: 32, textAlign: 'right', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-1)' }}>{row.val}</span>
+                    </div>
+                  ))}
+                </div>
+              )
+            })()}
+          </div>
+        </>
+      )}
     </motion.div>
   )
 

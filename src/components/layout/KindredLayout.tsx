@@ -23,6 +23,7 @@ interface KindredLayoutProps {
   activeCommunityId?: string | null;
   onSearchOpen?: () => void;
   onMenuOpen?: () => void;
+  onEnterCafe?: () => void;
 }
 
 interface UserCommunity {
@@ -37,6 +38,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   activeCommunityId,
   onSearchOpen,
   onMenuOpen,
+  onEnterCafe,
 }) => {
   const { user, profile } = useAuth();
   const isOnline = useNetworkStatus();
@@ -306,6 +308,17 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
                 onMouseLeave={e => e.currentTarget.style.color = 'var(--text-2)'}
               >
                 <Search size={18} strokeWidth={2} />
+              </button>
+            )}
+            {/* Cafe owner mode toggle (partners only) */}
+            {profile?.role === 'partner' && onEnterCafe && (
+              <button
+                aria-label="Switch to cafe owner app"
+                title="Cafe owner app"
+                onClick={onEnterCafe}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--bg-2)', border: '1px solid var(--sep-2)', cursor: 'pointer', color: 'var(--text-1)', padding: '0.35rem 0.7rem', borderRadius: 999, fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.74rem' }}
+              >
+                <Coffee size={14} strokeWidth={2.4} /> Cafe
               </button>
             )}
             {/* Campus discovery shortcut */}

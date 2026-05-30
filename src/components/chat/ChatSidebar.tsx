@@ -29,6 +29,8 @@ function getPreviewText(msg: { content: string | null; media_type: string | null
       const label = stampMatch[1].replace(/-/g, ' ')
       return `Stamp · ${label.charAt(0).toUpperCase()}${label.slice(1)}`
     }
+    if (msg.content.startsWith('[POST:')) return '↪ Forwarded a post'
+    if (msg.content.startsWith('[CSTAMP:')) return 'Stamp'
     return msg.content.length > 50 ? msg.content.slice(0, 50) + '…' : msg.content
   }
   return 'Message'
@@ -273,6 +275,7 @@ const ChatSidebar: React.FC<{ onSelectConversation: (id: string) => void; active
             return (
               <motion.div
                 key={conv.id}
+                className="cx-conv-row"
                 onClick={() => onSelectConversation(conv.id)}
                 style={{
                   padding: '0.75rem 1.25rem', display: 'flex',

@@ -49,7 +49,7 @@ const ChatStampCard: React.FC<Props> = ({
 
   return (
     <div style={{
-      width: '100%', maxWidth: big ? 250 : 168,
+      width: big ? 250 : 168, maxWidth: '100%',
       transform: `rotate(${tilt}deg)`,
       filter: 'drop-shadow(0 10px 26px rgba(0,0,0,0.32)) drop-shadow(0 2px 4px rgba(0,0,0,0.18))',
       transition: 'transform 0.18s ease',

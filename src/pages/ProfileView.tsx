@@ -166,6 +166,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
 
   return (
     <motion.div
+      className="cx-profile-root"
       initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: [0.4, 0, 0.2, 1] }}
       style={{ width: '100%', maxWidth: 680, margin: '0 auto', paddingBottom: '4rem', overflowX: 'hidden', boxSizing: 'border-box' }}
@@ -174,9 +175,10 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
       <input ref={coverInputRef}  type="file" accept="image/*" style={{ display: 'none' }} onChange={onCover} />
 
       {/* ── HERO ── */}
-      <div style={{ position: 'relative', marginBottom: 64 }}>
+      <div className="cx-hero-wrap" style={{ position: 'relative', marginBottom: 64 }}>
         {/* Cover */}
         <button
+          className="cx-hero-cover"
           onClick={() => !uploadingCover && coverInputRef.current?.click()}
           aria-label="Change cover photo"
           style={{
@@ -213,6 +215,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
 
         {/* Avatar — its own absolute layer, sits ABOVE cover */}
         <button
+          className="cx-avatar"
           onClick={(e) => { e.stopPropagation(); if (!uploadingAvatar) avatarInputRef.current?.click() }}
           aria-label="Change profile photo"
           style={{
@@ -251,7 +254,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
 
       {/* ── IDENTITY ── */}
       <div style={{ padding: '0 18px' }}>
-        <h1 style={{
+        <h1 className="cx-name" style={{
           margin: 0, fontSize: '1.6rem', fontWeight: 900,
           color: 'var(--text-1)', letterSpacing: '-0.02em', lineHeight: 1.15,
         }}>{profile?.full_name || profile?.username || 'Anonymous'}</h1>
@@ -261,12 +264,12 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
             <span style={{ fontSize: '0.88rem', color: 'var(--text-3)', fontWeight: 600 }}>@{profile.username}</span>
           )}
           {profile?.alias_name && (
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-2)', background: 'var(--bg-3)', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>
+            <span className="cx-chip" style={{ fontSize: '0.78rem', color: 'var(--text-2)', background: 'var(--bg-3)', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>
               ~{profile.alias_name}
             </span>
           )}
           {profile?.role && profile.role !== 'student' && (
-            <span style={{ fontSize: '0.7rem', color: 'var(--bg-1)', background: 'var(--text-1)', padding: '2px 8px', borderRadius: 999, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+            <span className="cx-chip" style={{ fontSize: '0.7rem', color: 'var(--bg-1)', background: 'var(--text-1)', padding: '2px 8px', borderRadius: 999, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
               {profile.role}
             </span>
           )}
@@ -275,6 +278,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
         {/* Status pill */}
         {(profile?.status || profile?.status_emoji) && (
           <button
+            className="cx-chip"
             onClick={() => setShowStatusPicker(true)}
             style={{
               marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -355,7 +359,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
         )}
 
         {/* ── STAT STRIP ── */}
-        <div style={{
+        <div className="cx-stat-strip" style={{
           display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1,
           marginTop: 18, background: 'var(--sep-2)',
           borderRadius: 'var(--r-lg)', overflow: 'hidden',
@@ -368,7 +372,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
         </div>
 
         {/* ── TABS ── */}
-        <div style={{ marginTop: 22, display: 'flex', gap: 4, background: 'var(--bg-2)', padding: 3, borderRadius: 999, border: '1px solid var(--sep-2)' }}>
+        <div className="cx-tabs" style={{ marginTop: 22, display: 'flex', gap: 4, background: 'var(--bg-2)', padding: 3, borderRadius: 999, border: '1px solid var(--sep-2)' }}>
           {(['stamps','posts','cards'] as const).map(t => (
             <button
               key={t}
@@ -506,9 +510,9 @@ const Stat: React.FC<{ icon: React.ReactNode; label: string; value: number | nul
   }}>
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-3)', maxWidth: '100%', overflow: 'hidden' }}>
       {icon}
-      <span style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+      <span className="cx-stat-label" style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
     </span>
-    <span style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-1)', letterSpacing: '-0.01em' }}>
+    <span className="cx-stat-num" style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-1)', letterSpacing: '-0.01em' }}>
       {value == null ? '—' : value}
     </span>
   </button>

@@ -49,7 +49,7 @@ const EMOJI_PACKS: { id: EmojiPackId; name: string; note: string }[] = [
 
 const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDiscovery?: () => void }> = ({ onNavigateToBusiness, onNavigateToDiscovery }) => {
   const { profile, user, refreshProfile } = useAuth()
-  const { theme, setTheme } = useTheme()
+  const { theme, setTheme, retroMode, setRetroMode } = useTheme()
   const [pane, setPane] = useState<Pane>(null)
   const [notifs, setNotifs] = useState(true)
   const [anonDefault, setAnonDefault] = useState(false)
@@ -426,24 +426,47 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
       {/* ── Preferences ── */}
       <SectionLabel>Preferences</SectionLabel>
       <SetGroup>
-        <SetRow icon={theme === 'dark' ? <Moon size={14} strokeWidth={2} /> : <Sun size={14} strokeWidth={2} />} label="Appearance"
-          right={
-            <div style={{ display: 'flex', background: 'var(--bg-3)', borderRadius: 'var(--r-sm)', padding: 2, gap: 2 }}>
-              {(['light', 'system', 'dark'] as const).map(t => (
-                <button key={t} onClick={() => setTheme(t)} style={{
-                  padding: '0.25rem 0.6rem', borderRadius: 6, border: 'none',
-                  background: theme === t ? 'var(--bg)' : 'transparent',
-                  color: theme === t ? 'var(--text-1)' : 'var(--text-3)',
-                  fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer',
+        {/* Appearance — full-width segmented (4 options clip in the row's right slot) */}
+        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--sep-2)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.6rem' }}>
+            <div style={{ width: 30, height: 30, borderRadius: 7, background: 'var(--bg-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-2)', flexShrink: 0 }}>
+              {theme === 'dark' ? <Moon size={14} strokeWidth={2} /> : <Sun size={14} strokeWidth={2} />}
+            </div>
+            <span style={{ flex: 1, fontSize: '0.875rem', color: 'var(--text-1)', fontWeight: 500 }}>Appearance</span>
+          </div>
+          <div style={{ display: 'flex', background: 'var(--bg-3)', borderRadius: 'var(--r-sm)', padding: 2, gap: 2 }}>
+            {(['light', 'system', 'dark', 'retro'] as const).map(t => (
+              <button key={t} onClick={() => setTheme(t)} style={{
+                flex: 1, padding: '0.42rem 0', borderRadius: 6, border: 'none',
+                background: theme === t ? 'var(--bg)' : 'transparent',
+                color: theme === t ? 'var(--text-1)' : 'var(--text-3)',
+                fontSize: '0.74rem', fontWeight: '600', cursor: 'pointer',
+                fontFamily: 'var(--font)', textTransform: 'capitalize',
+                boxShadow: theme === t ? 'var(--shadow-sm)' : 'none',
+                transition: 'background var(--t-fast), color var(--t-fast)',
+              }}>
+                {t}
+              </button>
+            ))}
+          </div>
+          {theme === 'retro' && (
+            <div style={{ display: 'flex', background: 'var(--bg-3)', borderRadius: 'var(--r-sm)', padding: 2, gap: 2, marginTop: 8 }}>
+              {(['lite', 'loud'] as const).map(m => (
+                <button key={m} onClick={() => setRetroMode(m)} style={{
+                  flex: 1, padding: '0.42rem 0', borderRadius: 6, border: 'none',
+                  background: retroMode === m ? 'var(--bg)' : 'transparent',
+                  color: retroMode === m ? 'var(--text-1)' : 'var(--text-3)',
+                  fontSize: '0.74rem', fontWeight: '600', cursor: 'pointer',
                   fontFamily: 'var(--font)', textTransform: 'capitalize',
-                  boxShadow: theme === t ? 'var(--shadow-sm)' : 'none',
+                  boxShadow: retroMode === m ? 'var(--shadow-sm)' : 'none',
                   transition: 'background var(--t-fast), color var(--t-fast)',
                 }}>
-                  {t}
+                  {m}
                 </button>
               ))}
             </div>
-          } />
+          )}
+        </div>
         <SetRow icon={<Bell size={14} strokeWidth={2} />} label="Notifications"
           right={<IOSToggle on={notifs} onChange={setNotifs} />} />
         <SetRow icon={<MessageSquare size={14} strokeWidth={2} />} label="Chat Appearance"

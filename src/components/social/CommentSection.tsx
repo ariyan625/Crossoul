@@ -4,7 +4,7 @@ import { Send, User } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import CommentItem from './CommentItem'
 
-interface CommentSectionProps { postId: string }
+interface CommentSectionProps { postId: string; onCountChange?: (n: number) => void }
 interface Comment {
   id: string; post_id: string; user_id: string; parent_id: string | null
   content: string; is_anonymous: boolean; alias_name: string | null
@@ -12,7 +12,7 @@ interface Comment {
   users: { username: string }
 }
 
-const CommentSection: React.FC<CommentSectionProps> = ({ postId }) => {
+const CommentSection: React.FC<CommentSectionProps> = ({ postId, onCountChange }) => {
   const { user } = useAuth()
   const [comments, setComments] = useState<Comment[]>([])
   const [newComment, setNewComment] = useState('')
@@ -34,7 +34,7 @@ const CommentSection: React.FC<CommentSectionProps> = ({ postId }) => {
     const { data, error } = await supabase
       .from('comments').select('*, users ( username )')
       .eq('post_id', postId).is('parent_id', null).order('created_at', { ascending: false })
-    if (!error && data) setComments(data as any[])
+    if (!error && data) { setComments(data as any[]); onCountChange?.(data.length) }
     setLoading(false)
   }
 

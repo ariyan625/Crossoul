@@ -19,6 +19,7 @@ import { useCommunityStamp, toSoulStamp, isStampSaved, toggleSavedStamp } from '
 import { BookmarkPlus, BookmarkCheck } from 'lucide-react'
 import type { StampFontKey } from '../../lib/soulStamps'
 import { isStampMessage, parseStampMessage } from '../../lib/soulStamps'
+import { isPostMessage, parsePostMessage } from '../../lib/postEmbed'
 
 type MsgStatus = 'sending' | 'sent' | 'failed'
 
@@ -1722,7 +1723,8 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
             if (m) { replyPreview = { excerpt: m[1] }; displayContent = msg.content.slice(m[0].length) }
           }
           const stampPayload = displayContent && isStampMessage(displayContent) ? parseStampMessage(displayContent) : null
-          const msgIsEmojiOnly = !stampPayload && !!displayContent && isEmojiOnly(displayContent)
+          const postPayload = !stampPayload && displayContent && isPostMessage(displayContent) ? parsePostMessage(displayContent) : null
+          const msgIsEmojiOnly = !stampPayload && !postPayload && !!displayContent && isEmojiOnly(displayContent)
 
           const br = getBubbleRadius(chatPrefs.bubbleShape, isMe, isLast)
 
@@ -1913,9 +1915,9 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                   }}
                   onTouchCancel={() => { handlePressEnd(); setSwipingMsg(null); swipeTouchStart.current = null }}
                   style={{
-                    padding: stampPayload ? '0' : msgIsEmojiOnly && !msg.media_url ? '0.15rem 0.25rem' : msg.media_url && !msg.content ? '0.25rem' : '0.625rem 0.875rem',
+                    padding: stampPayload || postPayload ? '0' : msgIsEmojiOnly && !msg.media_url ? '0.15rem 0.25rem' : msg.media_url && !msg.content ? '0.25rem' : '0.625rem 0.875rem',
                     borderRadius: br,
-                    background: stampPayload || isFailed
+                    background: stampPayload || postPayload || isFailed
                       ? 'transparent'
                       : msgIsEmojiOnly && !msg.media_url
                         ? 'transparent'
@@ -1932,7 +1934,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     opacity: isSending ? 0.6 : 1,
                     transition: 'opacity 0.2s',
                     wordBreak: 'break-word',
-                    boxShadow: stampPayload || (msgIsEmojiOnly && !msg.media_url) ? 'none' : '0 2px 6px rgba(0,0,0,0.06)',
+                    boxShadow: stampPayload || postPayload || (msgIsEmojiOnly && !msg.media_url) ? 'none' : '0 2px 6px rgba(0,0,0,0.06)',
                   }}
                 >
                   {/* Sender name for received (first in group) */}
@@ -2000,6 +2002,24 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                         showFavBadge={!isMe}
                       />
                     ) : null
+                  ) : postPayload ? (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); appEvents.emit('nav:push', { view: 'global' }) }}
+                      style={{
+                        display: 'flex', flexDirection: 'column', gap: 6, width: 230, maxWidth: '100%', textAlign: 'left',
+                        padding: 12, borderRadius: 16, cursor: 'pointer',
+                        background: 'var(--bg-2)', border: '1px solid var(--sep-2)',
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.06)', fontFamily: 'var(--font)',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.64rem', fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-3)' }}>
+                        <Send size={11} strokeWidth={2.4} style={{ transform: 'rotate(12deg)' }} /> Forwarded post
+                      </span>
+                      <span style={{ fontSize: '0.9rem', color: 'var(--text-1)', lineHeight: 1.4, fontWeight: 500 }}>
+                        {postPayload.excerpt || 'Tap to view'}
+                      </span>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--chat-out, #2563EB)' }}>View in feed →</span>
+                    </button>
                   ) : displayContent && (
                     <span style={{
                       fontFamily: msgIsEmojiOnly ? 'var(--emoji-font)' : 'inherit',
