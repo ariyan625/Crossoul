@@ -2,11 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Globe, Bell, User, Settings, LogOut, Menu, Sparkles, Coffee, Briefcase, MessageSquare, X, WifiOff, Compass, Search, Lock } from 'lucide-react';
 
-function avatarGradient(u: string) {
+const INK_PALETTE = ['#1F2937','#374151','#0F172A','#1E293B','#27272A','#3F3F46','#1C1917','#292524']
+function avatarInk(u: string) {
   let h = 0
   for (let i = 0; i < u.length; i++) { h = ((h << 5) - h) + u.charCodeAt(i); h |= 0 }
-  const g = ['linear-gradient(135deg,#667eea,#764ba2)','linear-gradient(135deg,#f093fb,#f5576c)','linear-gradient(135deg,#4facfe,#00f2fe)','linear-gradient(135deg,#43e97b,#38f9d7)','linear-gradient(135deg,#fa709a,#fee140)','linear-gradient(135deg,#a18cd1,#fbc2eb)']
-  return g[Math.abs(h) % g.length]
+  return INK_PALETTE[Math.abs(h) % INK_PALETTE.length]
 }
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../shared/Toast';
@@ -119,8 +119,8 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   };
 
   const chatHeight = isMobile
-    ? 'calc(100vh - 52px - 62px - env(safe-area-inset-bottom))'
-    : 'calc(100vh - 52px)';
+    ? 'calc(var(--vh, 1vh) * 100 - 52px - 62px - env(safe-area-inset-bottom))'
+    : 'calc(var(--vh, 1vh) * 100 - 52px)';
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg)', color: 'var(--text-1)', flexDirection: 'column' }}>
@@ -358,20 +358,23 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
             <div style={{ width: 1, height: 18, background: 'var(--sep-2)' }} />
             {user ? (
               <button
+                aria-label="Open profile"
                 style={{
                   width: 32, height: 32, borderRadius: 'var(--r-pill)',
-                  background: profile?.username ? avatarGradient(profile.username) : 'var(--bg-3)',
+                  background: profile?.avatar_url ? '#000' : profile?.username ? avatarInk(profile.username) : 'var(--bg-3)',
                   border: '1px solid var(--sep-2)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  cursor: 'pointer',
+                  cursor: 'pointer', overflow: 'hidden', padding: 0,
                   color: profile?.username ? '#fff' : 'var(--text-2)',
                   fontWeight: '700', fontSize: '0.68rem', fontFamily: 'var(--font)',
                 }}
                 onClick={() => onViewChange('profile')}
               >
-                {profile?.username
-                  ? profile.username.slice(0, 2).toUpperCase()
-                  : <User size={16} strokeWidth={2} />}
+                {profile?.avatar_url
+                  ? <img src={profile.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  : profile?.username
+                    ? profile.username.slice(0, 2).toUpperCase()
+                    : <User size={16} strokeWidth={2} />}
               </button>
             ) : null}
           </div>

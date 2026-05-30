@@ -184,10 +184,10 @@ const PostDraft: React.FC<PostDraftProps> = ({ campusId, onPostCreated, initialE
           right: 'max(1rem, env(safe-area-inset-right))',
           bottom: `calc(${isMobile ? '92px' : '24px'} + env(safe-area-inset-bottom, 0px))`,
           width: 56, height: 56, borderRadius: '50%',
-          background: 'linear-gradient(135deg, #7C3AED, #EC4899)',
-          color: '#fff', border: 'none', cursor: 'pointer',
+          background: 'var(--text-1)',
+          color: 'var(--bg-1)', border: 'none', cursor: 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          boxShadow: '0 8px 24px rgba(124,58,237,0.45), 0 2px 6px rgba(0,0,0,0.18)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.28), 0 2px 6px rgba(0,0,0,0.18)',
           zIndex: 320,
           transition: 'transform 0.15s ease, box-shadow 0.15s ease',
         }}

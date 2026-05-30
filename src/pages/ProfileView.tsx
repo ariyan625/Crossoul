@@ -168,7 +168,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
     <motion.div
       initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: [0.4, 0, 0.2, 1] }}
-      style={{ maxWidth: 680, margin: '0 auto', paddingBottom: '4rem' }}
+      style={{ width: '100%', maxWidth: 680, margin: '0 auto', paddingBottom: '4rem', overflowX: 'hidden', boxSizing: 'border-box' }}
     >
       <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={onAvatar} />
       <input ref={coverInputRef}  type="file" accept="image/*" style={{ display: 'none' }} onChange={onCover} />
@@ -356,7 +356,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
 
         {/* ── STAT STRIP ── */}
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1,
+          display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1,
           marginTop: 18, background: 'var(--sep-2)',
           borderRadius: 'var(--r-lg)', overflow: 'hidden',
           border: '1px solid var(--sep-2)',
@@ -393,7 +393,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
                 hint="Build one from the chat composer or save stamps friends send you."
               />
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14, justifyItems: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 14, justifyItems: 'center' }}>
                 {mineStamps.slice(0, 10).map(r => (
                   <ChatStampCard key={r.id} stamp={toSoulStamp(r)} size="sm" />
                 ))}
@@ -499,14 +499,14 @@ const IconPill: React.FC<{ onClick: () => void; ariaLabel: string; children: Rea
 const Stat: React.FC<{ icon: React.ReactNode; label: string; value: number | null; onClick?: () => void }> =
   ({ icon, label, value, onClick }) => (
   <button onClick={onClick} disabled={!onClick} style={{
-    background: 'var(--bg-2)', border: 'none', padding: '12px 8px',
+    background: 'var(--bg-2)', border: 'none', padding: '12px 6px',
     cursor: onClick ? 'pointer' : 'default',
     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
-    fontFamily: 'var(--font)',
+    fontFamily: 'var(--font)', minWidth: 0, overflow: 'hidden',
   }}>
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-3)' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-3)', maxWidth: '100%', overflow: 'hidden' }}>
       {icon}
-      <span style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{label}</span>
+      <span style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
     </span>
     <span style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-1)', letterSpacing: '-0.01em' }}>
       {value == null ? '—' : value}

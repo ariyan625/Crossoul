@@ -1,0 +1,499 @@
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@400;500;700&family=Archivo+Black&display=swap');
+
+/* ============================================================
+   CROSSOUL Skin Lab — 3 selectable vibes via [data-vibe]
+   All demo components read ONLY these --d-* tokens, so flipping
+   the attribute reskins everything. Mirrors the production
+   theme-switch we'd ship to Settings.
+   ============================================================ */
+
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+:root {
+  --d-font: -apple-system, BlinkMacSystemFont, "Space Grotesk", system-ui, sans-serif;
+  --d-display: "Bebas Neue", "Archivo Black", Impact, sans-serif;
+}
+
+html, body { height: 100%; }
+body {
+  font-family: var(--d-font);
+  background: var(--d-bg);
+  color: var(--d-text);
+  transition: background 0.4s ease, color 0.4s ease;
+  overflow-x: hidden;
+}
+
+/* ───────────────────────── GLASSMORPHISM ───────────────────────── */
+[data-vibe="glass"] {
+  --d-bg: #0b1020;
+  --d-bg-mesh: radial-gradient(900px circle at 12% 8%, rgba(56,189,248,0.28), transparent 45%),
+               radial-gradient(800px circle at 88% 22%, rgba(168,85,247,0.26), transparent 45%),
+               radial-gradient(900px circle at 50% 110%, rgba(236,72,153,0.22), transparent 45%);
+  --d-surface: rgba(255,255,255,0.10);
+  --d-surface-2: rgba(255,255,255,0.16);
+  --d-text: #F8FAFC;
+  --d-text-2: rgba(248,250,252,0.72);
+  --d-text-3: rgba(248,250,252,0.48);
+  --d-accent: #38BDF8;
+  --d-accent-fg: #06121f;
+  --d-border: rgba(255,255,255,0.22);
+  --d-radius: 18px;
+  --d-radius-lg: 26px;
+  --d-card-bg: rgba(255,255,255,0.10);
+  --d-card-border: 1px solid rgba(255,255,255,0.22);
+  --d-card-shadow: 0 8px 32px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.30);
+  --d-blur: blur(22px) saturate(160%);
+  --d-pill-bg: rgba(255,255,255,0.14);
+}
+
+/* ───────────────────────── NEUMORPHISM ───────────────────────── */
+[data-vibe="neu"] {
+  --d-bg: #E4EBF2;
+  --d-bg-mesh: none;
+  --d-surface: #E4EBF2;
+  --d-surface-2: #E4EBF2;
+  --d-text: #2B3A4B;
+  --d-text-2: #5b6b7d;
+  --d-text-3: #92a0b0;
+  --d-accent: #5B7CFA;
+  --d-accent-fg: #ffffff;
+  --d-border: transparent;
+  --d-radius: 18px;
+  --d-radius-lg: 28px;
+  --d-card-bg: #E4EBF2;
+  --d-card-border: none;
+  --d-card-shadow: 8px 8px 18px #c2ccd6, -8px -8px 18px #ffffff;
+  --d-card-shadow-in: inset 5px 5px 12px #c2ccd6, inset -5px -5px 12px #ffffff;
+  --d-blur: none;
+  --d-pill-bg: #E4EBF2;
+}
+
+/* ───────────────────────── BRUTALISM ───────────────────────── */
+[data-vibe="brutal"] {
+  --d-bg: #F5F1E8;
+  --d-bg-mesh: none;
+  --d-surface: #FFFFFF;
+  --d-surface-2: #FFE600;
+  --d-text: #050505;
+  --d-text-2: #050505;
+  --d-text-3: #555;
+  --d-accent: #2B4FFF;
+  --d-accent-fg: #FFFFFF;
+  --d-border: #050505;
+  --d-radius: 0px;
+  --d-radius-lg: 0px;
+  --d-card-bg: #FFFFFF;
+  --d-card-border: 3px solid #050505;
+  --d-card-shadow: 5px 5px 0 #050505;
+  --d-blur: none;
+  --d-pill-bg: #FFFFFF;
+  --d-font: "Space Grotesk", system-ui, sans-serif;
+}
+
+/* ───────────────────────── SHARED COMPONENTS ───────────────────────── */
+
+.d-screen {
+  position: relative;
+  min-height: 100%;
+  background: var(--d-bg);
+}
+/* parallax mesh layer (glass only shows; others have none) */
+.d-mesh {
+  position: fixed; inset: -10% 0 0 0; z-index: 0;
+  background: var(--d-bg-mesh);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.d-content { position: relative; z-index: 1; max-width: 480px; margin: 0 auto; padding: 0 16px 120px; }
+
+/* Card */
+.d-card {
+  background: var(--d-card-bg);
+  border: var(--d-card-border);
+  border-radius: var(--d-radius-lg);
+  box-shadow: var(--d-card-shadow);
+  -webkit-backdrop-filter: var(--d-blur);
+  backdrop-filter: var(--d-blur);
+  transition: all 0.3s ease;
+}
+
+/* Primary button */
+.d-btn {
+  font-family: var(--d-font);
+  font-weight: 700; font-size: 0.9rem;
+  min-height: 44px; padding: 0 18px;
+  border-radius: var(--d-radius);
+  background: var(--d-accent); color: var(--d-accent-fg);
+  border: var(--d-card-border, none);
+  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: transform 0.12s ease, box-shadow 0.2s ease;
+}
+[data-vibe="brutal"] .d-btn { border: 3px solid #050505; box-shadow: 4px 4px 0 #050505; text-transform: uppercase; }
+[data-vibe="neu"] .d-btn { box-shadow: 6px 6px 14px #c2ccd6, -6px -6px 14px #ffffff; }
+.d-btn:active { transform: translateY(2px); }
+[data-vibe="brutal"] .d-btn:active { transform: translate(2px,2px); box-shadow: 2px 2px 0 #050505; }
+
+/* Ghost / pill */
+.d-pill {
+  font-family: var(--d-font); font-weight: 600; font-size: 0.82rem;
+  min-height: 40px; padding: 0 14px;
+  border-radius: var(--d-radius);
+  background: var(--d-pill-bg); color: var(--d-text);
+  border: var(--d-card-border, none);
+  cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  -webkit-backdrop-filter: var(--d-blur); backdrop-filter: var(--d-blur);
+}
+[data-vibe="neu"] .d-pill { border: none; box-shadow: var(--d-card-shadow); }
+[data-vibe="brutal"] .d-pill { border: 2px solid #050505; }
+
+/* Avatar */
+.d-avatar {
+  border-radius: var(--d-radius);
+  overflow: hidden; flex-shrink: 0;
+  background: var(--d-surface-2);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; color: var(--d-text);
+  border: var(--d-card-border, none);
+  box-shadow: var(--d-card-shadow);
+}
+[data-vibe="glass"] .d-avatar, [data-vibe="brutal"] .d-avatar { box-shadow: none; }
+.d-avatar.round { border-radius: 50%; }
+.d-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Heading display */
+.d-display {
+  font-family: var(--d-display);
+  letter-spacing: 0.01em; line-height: 0.95;
+}
+[data-vibe="brutal"] .d-display { letter-spacing: -0.02em; }
+
+.d-muted { color: var(--d-text-2); }
+.d-faint { color: var(--d-text-3); }
+
+/* Switcher dock */
+.d-dock {
+  position: fixed; z-index: 50; left: 50%; transform: translateX(-50%);
+  bottom: 18px; display: flex; gap: 6px; padding: 6px;
+  border-radius: 999px;
+  background: rgba(20,20,28,0.78); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+}
+.d-dock button {
+  font-family: var(--d-font); font-weight: 700; font-size: 0.74rem;
+  min-height: 38px; padding: 0 14px; border-radius: 999px;
+  border: none; cursor: pointer; color: rgba(255,255,255,0.7); background: transparent;
+  transition: all 0.2s ease;
+}
+.d-dock button.on { background: #fff; color: #000; }
+
+/* top screen tabs */
+.d-tabs { display: flex; gap: 6px; justify-content: center; padding: 14px 0 6px; position: relative; z-index: 2; }
+.d-tabs button {
+  font-family: var(--d-font); font-weight: 700; font-size: 0.78rem;
+  min-height: 36px; padding: 0 14px; border-radius: 999px; cursor: pointer; border: none;
+  background: var(--d-pill-bg); color: var(--d-text-2);
+  -webkit-backdrop-filter: var(--d-blur); backdrop-filter: var(--d-blur);
+}
+.d-tabs button.on { background: var(--d-accent); color: var(--d-accent-fg); }
+[data-vibe="brutal"] .d-tabs button { border: 2px solid #050505; }
+
+/* grain for brutal/riso feel on stamps reused later */
+@keyframes d-float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-8px) } }
+@keyframes b-rise { 0% { transform: translateY(0) scale(0.6); opacity: 0 } 15% { opacity: 1 } 100% { transform: translateY(-60vh) scale(1.1); opacity: 0 } }
+
+/* ============================================================
+   BRUTALIST CLONE — full app shell + components (.b-*)
+   Active palette: ink #050505 · paper #F5F1E8 · blue #2B4FFF
+   · yellow #FFE600 · pink #FF5CA8 · green #16A34A
+   ============================================================ */
+:root {
+  --ink: #050505;
+  --paper: #F5F1E8;
+  --b-blue: #2B4FFF;
+  --b-yellow: #CFE3D2;
+  --b-yellow-edge: #A6C6AB;
+  --b-pink: #FF5CA8;
+  --b-green: #16A34A;
+  --b-red: #FF4438;
+  /* Brutal structural tokens (default LOUD) — inline styles use these */
+  --b-edge: 3px solid var(--ink);
+  --b-edge-thick: 4px solid var(--ink);
+  --b-pop: 5px 5px 0 var(--ink);
+  --b-pop-sm: 4px 4px 0 var(--ink);
+  --b-radius: 0;
+}
+
+.b-app {
+  min-height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  max-width: 480px; margin: 0 auto;
+  position: relative;
+  border-left: var(--b-edge);
+  border-right: var(--b-edge);
+  transition: background 280ms ease;
+}
+
+/* ── Header (glass + brutal bones) ── */
+.b-header {
+  position: sticky; top: 0; z-index: 30;
+  height: 56px;
+  background: rgba(245, 241, 232, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 3px solid var(--ink);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 14px;
+}
+.b-logo { font-family: "Archivo Black", Impact, sans-serif; font-size: 1.35rem; letter-spacing: -0.03em; }
+.b-iconbtn {
+  width: 40px; height: 40px; border: var(--b-edge); background: var(--paper);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ink);
+  box-shadow: var(--b-pop-sm); border-radius: var(--b-radius);
+  transition: transform .1s, box-shadow .1s;
+}
+.b-iconbtn:active { transform: translate(3px,3px); box-shadow: 0 0 0 var(--ink); }
+.b-iconbtn.solid { background: var(--b-yellow); }
+
+/* ── Content area ── */
+.b-content { padding: 14px; padding-bottom: 96px; }
+
+/* ── Card ── */
+.b-card {
+  background: #fff; border: var(--b-edge); box-shadow: var(--b-pop);
+  border-radius: var(--b-radius);
+  margin-bottom: 16px;
+}
+.b-card-pad { padding: 14px; }
+
+/* ── Tag / chip ── */
+.b-tag {
+  display: inline-block; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.06em;
+  text-transform: uppercase; padding: 3px 7px; border: 2px solid var(--ink); background: var(--b-yellow);
+}
+.b-tag.blue { background: var(--b-blue); color: #fff; }
+.b-tag.pink { background: var(--b-pink); }
+.b-tag.green { background: var(--b-green); color: #fff; }
+.b-tag.red { background: var(--b-red); color: #fff; }
+
+/* ── Button ── */
+.b-btn {
+  font-family: inherit; font-weight: 800; text-transform: uppercase; font-size: 0.82rem;
+  letter-spacing: 0.02em; min-height: 46px; padding: 0 18px;
+  background: var(--ink); color: #fff; border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--b-blue); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  transition: transform .1s, box-shadow .1s;
+}
+.b-btn:active { transform: translate(4px,4px); box-shadow: 0 0 0; }
+.b-btn.yellow { background: var(--b-yellow); color: var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+.b-btn.blue { background: var(--b-blue); color: #fff; box-shadow: 4px 4px 0 var(--ink); }
+.b-btn.ghost { background: #fff; color: var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+
+/* ── Avatar ── */
+.b-avatar {
+  border: var(--b-edge); background: var(--b-blue); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 800;
+  overflow: hidden; flex-shrink: 0; border-radius: var(--b-radius);
+}
+.b-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ── Display heading ── */
+.b-display { font-family: "Archivo Black", Impact, sans-serif; letter-spacing: -0.02em; line-height: 0.92; }
+.b-muted { color: #555; }
+
+/* ── Bottom tab bar (glass + brutal bones) ── */
+.b-tabbar {
+  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+  width: 100%; max-width: 480px; height: 70px; z-index: 40;
+  background: rgba(245, 241, 232, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border-top: 3px solid var(--ink);
+  display: flex; align-items: stretch;
+}
+.b-tabbar button {
+  flex: 1; border: none; background: transparent; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-family: inherit; font-size: 0.6rem; font-weight: 800; text-transform: uppercase;
+  color: var(--ink); border-right: 2px solid var(--ink);
+}
+.b-tabbar button:last-child { border-right: none; }
+.b-tabbar button.on { background: var(--b-yellow); }
+.b-tabbar button.on .b-tab-dot { background: var(--ink); }
+
+/* ── List row ── */
+.b-row {
+  display: flex; align-items: center; gap: 12px; padding: 12px;
+  border: var(--b-edge); background: #fff; box-shadow: var(--b-pop-sm);
+  border-radius: var(--b-radius);
+  margin-bottom: 12px; cursor: pointer; width: 100%; text-align: left; font-family: inherit;
+}
+
+/* ── Chat bubbles ── */
+.b-bubble { max-width: 76%; padding: 10px 12px; border: 3px solid var(--ink); font-size: 0.92rem; font-weight: 500; }
+.b-bubble.in { background: #fff; box-shadow: 3px 3px 0 var(--ink); align-self: flex-start; }
+.b-bubble.out { background: var(--b-blue); color: #fff; box-shadow: 3px 3px 0 var(--ink); align-self: flex-end; }
+
+/* ── Stamp (polaroid brutalist) ── */
+.b-stamp { background: #fff; border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); padding: 6px; }
+.b-stamp-inner { position: relative; aspect-ratio: 4/5; overflow: hidden; border: 2px solid var(--ink); }
+.b-stamp-inner img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ── Sheet (FeedMenu) ── */
+.b-sheet-scrim {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(5, 5, 5, 0.35);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.b-sheet {
+  width: 100%; max-width: 480px;
+  background: rgba(245, 241, 232, 0.82);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border-top: 3px solid var(--ink); border-left: 3px solid var(--ink); border-right: 3px solid var(--ink);
+  padding: 16px 16px 28px; max-height: 86vh; overflow: auto;
+}
+.b-section-label { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #555; margin: 4px 2px 8px; }
+
+/* divider strip */
+.b-stripe { height: 14px; background: repeating-linear-gradient(45deg, var(--ink) 0 8px, var(--b-yellow) 8px 16px); border-top: 3px solid var(--ink); border-bottom: 3px solid var(--ink); }
+
+/* ── Toast ── */
+.b-toast-wrap { position: fixed; left: 50%; transform: translateX(-50%); bottom: 90px; z-index: 80; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.b-toast {
+  background: var(--ink); color: #fff; border: 3px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--b-yellow);
+  padding: 10px 16px; font-weight: 800; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.02em;
+  animation: b-toast-in 0.18s ease;
+}
+@keyframes b-toast-in { from { transform: translateY(12px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }
+
+/* ── Emoji popover ── */
+.b-emoji-pop {
+  position: absolute; bottom: 60px; left: 12px; right: 12px;
+  background: #fff; border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink);
+  padding: 10px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; z-index: 20;
+}
+.b-emoji-pop button { font-size: 1.4rem; background: var(--paper); border: 2px solid var(--ink); cursor: pointer; aspect-ratio: 1; }
+.b-emoji-pop button:active { transform: translate(2px,2px); }
+
+/* real text input (brutal) */
+.b-input { flex: 1; border: 3px solid var(--ink); background: #fff; padding: 11px 12px; font-size: 0.88rem; font-weight: 500; font-family: inherit; outline: none; color: var(--ink); }
+.b-input::placeholder { color: #888; }
+
+/* ============================================================
+   BRUTAL-LITE — quiet sibling for focus surfaces (chat, settings).
+   Same DNA (ink, type, palette) but calmer: thin borders, soft
+   shadows, small radius, more breathing room. Scoped to .b-lite.
+   ============================================================ */
+/* Soft-UI Evolution tokens (per CSV: radius 10-12, multi-layer soft shadows, 200-300ms, AA+ contrast).
+   NOT pure neumorphism (low contrast risk) — modern hybrid. */
+.b-lite {
+  background: #F1ECDF;
+  --soft-r: 12px;
+  --soft-shadow: 0 1px 2px rgba(20, 20, 20, 0.06), 0 6px 16px rgba(20, 20, 20, 0.08);
+  --soft-border: #DCD5C3;
+  /* Swap structural tokens so every component using vars auto-softens */
+  --b-edge: 1px solid var(--soft-border);
+  --b-edge-thick: 1.5px solid var(--soft-border);
+  --b-pop: 0 2px 6px rgba(20, 20, 20, 0.06), 0 12px 28px rgba(20, 20, 20, 0.10);
+  --b-pop-sm: 0 1px 3px rgba(20, 20, 20, 0.06), 0 6px 14px rgba(20, 20, 20, 0.08);
+  --b-radius: 14px;
+}
+
+/* ── Global Lite overrides for every component class ── */
+.b-lite .b-card { border: var(--b-edge); border-radius: var(--b-radius); box-shadow: var(--b-pop); background: #fff; }
+.b-lite .b-btn {
+  border: 1px solid var(--ink); border-radius: 12px; box-shadow: var(--b-pop-sm);
+  text-transform: none; letter-spacing: 0; font-weight: 700; min-height: 44px;
+}
+.b-lite .b-btn:active { transform: translateY(1px); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.b-lite .b-btn.yellow { background: var(--b-yellow); color: var(--ink); border-color: var(--b-yellow-edge); box-shadow: 0 2px 6px color-mix(in srgb, var(--b-yellow-edge) 32%, transparent), 0 10px 22px color-mix(in srgb, var(--b-yellow-edge) 18%, transparent); }
+.b-lite .b-btn.blue { background: var(--b-blue); color: #fff; border-color: var(--b-blue); box-shadow: 0 2px 6px rgba(43,79,255,0.30), 0 10px 22px rgba(43,79,255,0.18); }
+.b-lite .b-btn.ghost { background: #fff; color: var(--ink); border-color: var(--soft-border); }
+.b-lite .b-tag { border: 1px solid var(--soft-border); border-radius: 8px; padding: 4px 9px; font-weight: 700; }
+.b-lite .b-tag.blue { background: var(--b-blue); color: #fff; border-color: var(--b-blue); }
+.b-lite .b-tag.pink { background: var(--b-pink); border-color: #E985B4; }
+.b-lite .b-tag.green { background: var(--b-green); color: #fff; border-color: #14893D; }
+.b-lite .b-tag.red { background: var(--b-red); color: #fff; border-color: #E63B30; }
+.b-lite .b-tag.yellow { background: var(--b-yellow); border-color: var(--b-yellow-edge); }
+.b-lite .b-row { border: 1px solid var(--soft-border); border-radius: var(--b-radius); box-shadow: var(--b-pop-sm); background: #fff; }
+.b-lite .b-tabbar { border-top: 1px solid var(--soft-border); background: rgba(241, 236, 223, 0.82); }
+.b-lite .b-tabbar button { border-right: 1px solid var(--soft-border); }
+.b-lite .b-tabbar button.on { background: color-mix(in srgb, var(--b-yellow) 88%, transparent); }
+.b-lite .b-header { border-bottom: 1px solid var(--soft-border); background: rgba(241, 236, 223, 0.82); }
+.b-lite .b-sheet { border: 1px solid var(--soft-border); border-bottom: none; border-radius: 18px 18px 0 0; background: rgba(255, 255, 255, 0.85); }
+.b-lite .b-display { letter-spacing: -0.015em; }
+.b-lite .b-logo { letter-spacing: -0.025em; }
+.b-lite .b-stripe { display: none; }
+.b-lite .b-avatar { border-width: 1.5px; border-color: var(--soft-border); }
+.b-lite .b-section-label { color: #888; }
+.b-lite .b-toast { box-shadow: 0 8px 24px rgba(0,0,0,0.20); border-radius: 12px; border-color: var(--ink); }
+.b-lite .b-toggle { border: 1px solid var(--soft-border); border-radius: 10px; overflow: hidden; }
+.b-lite .b-toggle button.on { background: var(--ink); }
+
+.b-lite * { transition: background 220ms ease, box-shadow 220ms ease, transform 160ms ease, color 220ms ease, border-color 220ms ease; }
+.b-lite .b-bubble {
+  border: 1px solid var(--soft-border); border-radius: var(--soft-r);
+  box-shadow: var(--soft-shadow); padding: 11px 14px; font-weight: 500;
+}
+.b-lite .b-bubble.in { background: #fff; }
+.b-lite .b-bubble.out { background: var(--b-blue); color: #fff; border-color: var(--b-blue); box-shadow: 0 2px 6px rgba(43, 79, 255, 0.25), 0 8px 20px rgba(43, 79, 255, 0.18); }
+.b-lite .b-input {
+  border: 1px solid var(--soft-border); border-radius: var(--soft-r); background: #fff;
+  box-shadow: inset 0 1px 2px rgba(20, 20, 20, 0.04); padding: 13px 14px;
+}
+.b-lite .b-input:focus { border-color: var(--b-blue); box-shadow: inset 0 1px 2px rgba(20,20,20,0.04), 0 0 0 3px rgba(43, 79, 255, 0.18); }
+.b-lite .b-iconbtn {
+  border: 1px solid var(--soft-border); box-shadow: var(--soft-shadow); border-radius: var(--soft-r); background: #fff;
+}
+.b-lite .b-iconbtn.solid { background: var(--b-blue); color: #fff; border-color: var(--b-blue); box-shadow: 0 2px 6px rgba(43, 79, 255, 0.28), 0 8px 18px rgba(43, 79, 255, 0.18); }
+.b-lite .b-iconbtn:active { transform: scale(0.93); box-shadow: 0 0 0 var(--ink); }
+.b-lite .b-thread-head, .b-lite .b-thread-foot {
+  background: rgba(241, 236, 223, 0.78) !important;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border-color: var(--soft-border) !important; border-width: 1px !important;
+}
+.b-lite .b-stamp { border: 1px solid var(--soft-border); border-radius: var(--soft-r); box-shadow: 0 2px 6px rgba(20,20,20,0.06), 0 12px 28px rgba(20,20,20,0.12); padding: 5px; background: #fff; }
+.b-lite .b-stamp-inner { border: 1px solid var(--soft-border); border-radius: 9px; }
+.b-lite .b-emoji-pop { border: 1px solid var(--soft-border); border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.08), 0 16px 36px rgba(0,0,0,0.14); background: rgba(255,255,255,0.88); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.b-lite .b-emoji-pop button { border: 1px solid var(--soft-border); border-radius: 10px; background: #fff; }
+.b-lite .b-avatar { box-shadow: 0 2px 6px rgba(20,20,20,0.12); }
+
+/* loud/lite toggle pill */
+.b-toggle { display: inline-flex; border: 2px solid var(--ink); overflow: hidden; }
+.b-toggle button { font-family: inherit; font-weight: 800; font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 5px 10px; border: none; cursor: pointer; background: #fff; color: var(--ink); }
+.b-toggle button.on { background: var(--ink); color: #fff; }
+
+/* ── Accent palette bar (sticky below header) ── */
+.b-palette {
+  position: sticky; top: 56px; z-index: 25;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border-bottom: var(--b-edge);
+  overflow-x: auto; scrollbar-width: none;
+}
+.b-palette::-webkit-scrollbar { display: none; }
+.b-palette-label { font-size: 0.58rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #666; flex-shrink: 0; }
+.b-swatch {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--ink) 70%, transparent);
+  cursor: pointer; padding: 0; flex-shrink: 0;
+  transition: transform .15s ease, box-shadow .15s ease;
+  position: relative;
+}
+.b-swatch:hover { transform: scale(1.08); }
+.b-swatch.on { transform: scale(1.15); box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--ink); }
+.b-lite .b-palette { border-bottom: 1px solid var(--soft-border); }
+.b-lite .b-swatch { border: 1.5px solid var(--soft-border); }
+.b-lite .b-swatch.on { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--ink); }
