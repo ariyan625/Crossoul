@@ -53,6 +53,7 @@ function App() {
   const [activeView, setActiveView] = useState<ViewType>('global')
   const [selectedCampusId, setSelectedCampusId] = useState<string | null>(null)
   const [targetConversationId, setTargetConversationId] = useState<string | null>(null)
+  const [viewedProfileUserId, setViewedProfileUserId] = useState<string | null>(null)
   const [targetCircleId, setTargetCircleId] = useState<string | null>(null)
   const [isFirstPostMode, setIsFirstPostMode] = useState(false)
   const [circleTab, setCircleTab] = useState<'feed' | 'board'>('feed')
@@ -130,6 +131,11 @@ function App() {
     } else if (view !== 'chats') {
       setTargetConversationId(null)
     }
+    if (view === 'profile') {
+      setViewedProfileUserId(data?.userId ?? null)
+    } else {
+      setViewedProfileUserId(null)
+    }
     if (view === 'circles' && data?.circleId) {
       setTargetCircleId(data.circleId)
     } else {
@@ -143,7 +149,7 @@ function App() {
     }
 
     // Push to browser history (guard against duplicate pushes)
-    const stateKey = `${view}:${communityId || ''}:${data?.conversationId || ''}`
+    const stateKey = `${view}:${communityId || ''}:${data?.conversationId || ''}:${data?.userId || ''}`
     if (lastPushedRef.current !== stateKey) {
       // When jumping directly into a conversation (push notification, deep link),
       // insert a chat-list entry first so back-press returns to inbox, not home.
@@ -152,7 +158,7 @@ function App() {
       }
       lastPushedRef.current = stateKey
       window.history.pushState(
-        { view, communityId: communityId || null, conversationId: data?.conversationId || null },
+        { view, communityId: communityId || null, conversationId: data?.conversationId || null, userId: data?.userId || null },
         '',
         `#${view}`
       )
@@ -174,7 +180,7 @@ function App() {
       }
       // Restore navigation state without pushing again
       const view = state.view as ViewType
-      lastPushedRef.current = `${view}:${state.communityId || ''}:${state.conversationId || ''}`
+      lastPushedRef.current = `${view}:${state.communityId || ''}:${state.conversationId || ''}:${state.userId || ''}`
       setActiveView(view)
       setIsFirstPostMode(false)
       if (state.communityId) {
@@ -183,6 +189,7 @@ function App() {
         setSelectedCampusId(null)
       }
       setTargetConversationId(view === 'chats' && state.conversationId ? state.conversationId : null)
+      setViewedProfileUserId(view === 'profile' && state.userId ? state.userId : null)
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -607,6 +614,7 @@ function App() {
         {activeView === 'profile' && (
           <motion.div key="profile" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
             <ProfileView
+              userId={viewedProfileUserId || undefined}
               onNavigateToSettings={() => handleViewChange('settings')}
               onNavigate={(view, data) => handleViewChange(view, undefined, false, data)}
             />
@@ -630,6 +638,7 @@ function App() {
             <ChatPage
               initialConversationId={targetConversationId || undefined}
               onConversationOpen={setTargetConversationId}
+              onViewProfile={(userId) => handleViewChange('profile', undefined, false, { userId })}
             />
           </motion.div>
         )}

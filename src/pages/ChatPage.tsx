@@ -8,7 +8,8 @@ import { clearDeliveredFor } from '../lib/pushNotifications'
 const ChatPage: React.FC<{
   initialConversationId?: string
   onConversationOpen?: (id: string | null) => void
-}> = ({ initialConversationId, onConversationOpen }) => {
+  onViewProfile?: (userId: string) => void
+}> = ({ initialConversationId, onConversationOpen, onViewProfile }) => {
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(initialConversationId || null)
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
 
@@ -76,7 +77,7 @@ const ChatPage: React.FC<{
                 background: 'var(--bg)',
               }}
             >
-              <ChatWindow conversationId={selectedConversationId} onBack={handleBack} />
+              <ChatWindow conversationId={selectedConversationId} onBack={handleBack} onViewProfile={onViewProfile} />
             </motion.div>
           ) : (
             <motion.div
@@ -123,7 +124,7 @@ const ChatPage: React.FC<{
               transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
               style={{ height: '100%', display: 'flex' }}
             >
-              <ChatWindow conversationId={selectedConversationId} />
+              <ChatWindow conversationId={selectedConversationId} onViewProfile={onViewProfile} />
             </motion.div>
           ) : (
             <motion.div

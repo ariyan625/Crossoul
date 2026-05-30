@@ -20,6 +20,7 @@ export const EMOJI_EFFECTS: Record<string, EffectType> = {
 
 export type EmojiEffectOptions = {
   origin?: { x: number; y: number }
+  intensity?: 'normal' | 'mega'
 }
 
 export function isEmojiOnly(text: string): boolean {
@@ -31,15 +32,18 @@ export function getFirstEmoji(text: string): string | null {
   return splitGraphemes(text).find(isEmojiGrapheme) ?? null
 }
 
+export function getEmojiEffectType(text: string): EffectType | null {
+  if (!isEmojiOnly(text)) return null
+  const emoji = getFirstEmoji(text)
+  return emoji ? (EMOJI_EFFECTS[emoji] ?? null) : null
+}
+
 // Module-level event bus — zero React state, no re-render of chat
 type Listener = (type: EffectType, options?: EmojiEffectOptions) => void
 const listeners = new Set<Listener>()
 
 export function triggerEffect(text: string, options?: EmojiEffectOptions): void {
-  if (!isEmojiOnly(text)) return
-  const emoji = getFirstEmoji(text)
-  if (!emoji) return
-  const effect = EMOJI_EFFECTS[emoji]
+  const effect = getEmojiEffectType(text)
   if (!effect) return
   listeners.forEach(l => l(effect, options))
 }

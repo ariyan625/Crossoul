@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import CafeOnboardingModal from './CafeOnboardingModal'
+import { compressImage } from '../../lib/imageCompression'
 import TimingModal from '../shared/TimingModal'
 import CouponModal from '../shared/CouponModal'
 
@@ -114,7 +115,7 @@ const Section: React.FC<{ icon: React.ReactNode; title: string; subtitle?: strin
 )
 
 // ── main ─────────────────────────────────────────────────────
-const BusinessDashboard: React.FC = () => {
+const BusinessDashboard: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const { user } = useAuth()
   const [cafe, setCafe] = useState<Cafe | null>(null)
   const [reservations, setReservations] = useState<Reservation[]>([])
@@ -274,9 +275,10 @@ const BusinessDashboard: React.FC = () => {
   // ── uploads ────────────────────────────────────────────────
   const uploadFile = async (file: File) => {
     if (!user) return null
-    const ext = file.name.split('.').pop()
+    const small = await compressImage(file).catch(() => file)
+    const ext = (small.name || file.name).split('.').pop()
     const name = `${user.id}-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
-    const { error } = await supabase.storage.from('cafe-media').upload(name, file)
+    const { error } = await supabase.storage.from('cafe-media').upload(name, small)
     if (error) return null
     return supabase.storage.from('cafe-media').getPublicUrl(name).data.publicUrl
   }
@@ -448,7 +450,7 @@ const BusinessDashboard: React.FC = () => {
           }}><QrCode size={20} /></button>
         </div>
         {redeemError && <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#DC2626', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.45rem' }}><AlertCircle size={14} />{redeemError}</div>}
-        {redeemSuccess && <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#059669', fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.45rem' }}><CheckCircle2 size={16} />{redeemInfo?.item ? `Done — ${redeemInfo.pct}% off ${redeemInfo.item}.` : redeemInfo ? `Done — ${redeemInfo.pct}% off.` : `Done. Apply ${cafe.discount_percent}% off their bill.`}</div>}
+        {redeemSuccess && <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#059669', fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.45rem' }}><CheckCircle2 size={16} />{redeemInfo?.item ? `Done — item deal · ${redeemInfo.pct}% off ${redeemInfo.item}.` : redeemInfo ? `Done — ${redeemInfo.pct}% off.` : `Done — booking · ${cafe.discount_percent}% off the whole bill.`}</div>}
         <button
           onClick={() => handleRedeem()}
           disabled={isRedeeming || !redemptionCode}
@@ -582,8 +584,8 @@ const BusinessDashboard: React.FC = () => {
         </div>
       </Section>
 
-      {/* ── Bookings list ── */}
-      <Section
+      {/* ── Bookings list (hidden in compact — Bookings tab covers it) ── */}
+      {!compact && <Section
         icon={<Users size={16} strokeWidth={2.2} />}
         title={showAllBookings ? `All bookings (${reservations.length})` : 'Coming up next'}
         subtitle={showAllBookings ? 'Full history' : `Next ${Math.min(upcoming.length, 5)} on the way`}
@@ -635,7 +637,7 @@ const BusinessDashboard: React.FC = () => {
             fontSize: '0.85rem', color: 'var(--text-2)', fontFamily: 'var(--font)',
           }}>{showAllBookings ? 'Show only upcoming' : `See all ${reservations.length} bookings →`}</button>
         )}
-      </Section>
+      </Section>}
 
       {/* ── Settings ── */}
       <div style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', overflow: 'hidden' }}>
@@ -689,8 +691,8 @@ const BusinessDashboard: React.FC = () => {
               onClick={() => setShowOnboarding(true)}
             />
 
-            {/* Gallery */}
-            <div style={{ background: 'var(--bg-3)', borderRadius: 'var(--r-lg)', padding: '0.875rem 1rem' }}>
+            {/* Gallery (hidden in compact — Photos tab covers it) */}
+            {!compact && <div style={{ background: 'var(--bg-3)', borderRadius: 'var(--r-lg)', padding: '0.875rem 1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
                 <ImagePlus size={16} strokeWidth={2.2} color="#EC4899" />
                 <p style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-1)', margin: 0 }}>Photos</p>
@@ -709,7 +711,7 @@ const BusinessDashboard: React.FC = () => {
                   <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={handleGalleryUpload} />
                 </label>
               </div>
-            </div>
+            </div>}
           </div>
         )}
       </div>

@@ -7,6 +7,32 @@ import {
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../shared/Toast'
+import { dealLive, countHeldSlots } from '../../lib/deals'
+
+interface MenuRow {
+  id: string; section: string; name: string; description: string | null
+  price: number | null; discount_percent: number; image_url: string | null
+  max_claims: number | null; discount_starts_at: string | null; discount_ends_at: string | null
+}
+
+// Global held-claim counts per item. Prefers the SECURITY DEFINER RPC (sees
+// everyone's coupons → true cap); falls back to a direct count when migration
+// 039 isn't applied yet (RLS limits that to the viewer's own coupons).
+const fetchHeldCounts = async (ids: string[]): Promise<Record<string, number>> => {
+  const out: Record<string, number> = {}
+  for (const id of ids) out[id] = 0
+  if (!ids.length) return out
+  const { data, error } = await supabase.rpc('item_held_claims_bulk', { p_items: ids })
+  if (!error && data) {
+    ;(data as any[]).forEach(r => { out[r.menu_item_id] = Number(r.held) })
+    return out
+  }
+  const { data: cs } = await supabase.from('coupons').select('menu_item_id, is_redeemed, expires_at').in('menu_item_id', ids)
+  const byItem: Record<string, any[]> = {}
+  ;(cs ?? []).forEach((c: any) => { if (c.menu_item_id) (byItem[c.menu_item_id] ??= []).push(c) })
+  for (const id of ids) out[id] = countHeldSlots(byItem[id] ?? [])
+  return out
+}
 
 interface CafeDetailProps {
   cafe: any                       // full cafes row
@@ -40,7 +66,8 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
   const { user } = useAuth()
   const { showToast } = useToast()
   const [tab, setTab] = useState<'about' | 'menu' | 'reviews' | 'hours' | 'photos'>('about')
-  const [menu, setMenu] = useState<{ id: string; section: string; name: string; description: string | null; price: number | null; discount_percent: number }[]>([])
+  const [menu, setMenu] = useState<MenuRow[]>([])
+  const [claimCounts, setClaimCounts] = useState<Record<string, number>>({})
   const [reviews, setReviews] = useState<Review[]>([])
   const [loadingReviews, setLoadingReviews] = useState(true)
   const [photoIdx, setPhotoIdx] = useState(0)
@@ -91,10 +118,18 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
     ;(async () => {
       const { data, error } = await supabase
         .from('cafe_menu_items')
-        .select('id, section, name, description, price, discount_percent')
+        .select('id, section, name, description, price, discount_percent, image_url, max_claims, discount_starts_at, discount_ends_at')
         .eq('cafe_id', cafe.id).eq('is_available', true)
         .order('sort', { ascending: true })
-      if (!cancelled && !error) setMenu((data ?? []) as any[])
+      if (cancelled || error) return
+      const rows = (data ?? []) as MenuRow[]
+      setMenu(rows)
+      // claim counts for capped deals
+      const capped = rows.filter(r => r.max_claims != null).map(r => r.id)
+      if (capped.length) {
+        const m = await fetchHeldCounts(capped)
+        if (!cancelled) setClaimCounts(m)
+      }
     })()
     return () => { cancelled = true }
   }, [cafe.id])
@@ -104,34 +139,54 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
     for (const it of menu) { if (!m.has(it.section)) m.set(it.section, []); m.get(it.section)!.push(it) }
     return Array.from(m.entries())
   }, [menu])
-  const dealCount = useMemo(() => menu.filter(i => i.discount_percent > 0).length, [menu])
+  const dealCount = useMemo(() => menu.filter(i => dealLive(i)).length, [menu])
+  const soldOut = (it: MenuRow) => it.max_claims != null && (claimCounts[it.id] ?? 0) >= it.max_claims
+  const remaining = (it: MenuRow) => it.max_claims != null ? Math.max(0, it.max_claims - (claimCounts[it.id] ?? 0)) : null
   const [claiming, setClaiming] = useState<string | null>(null)
   const [claimed, setClaimed] = useState<{ code: string; item: string; pct: number; price: number | null } | null>(null)
 
-  const claimDeal = async (it: { id: string; name: string; discount_percent: number; price: number | null }) => {
+
+  const claimDeal = async (it: MenuRow) => {
     if (!user || claiming) return
+    if (soldOut(it)) { showToast('Sold out — claims maxed', 'error'); return }
     setClaiming(it.id)
-    const nowIso = new Date().toISOString()
-    // (c) one active claim per item — reopen the existing unredeemed, unexpired one
-    const { data: existing } = await supabase.from('coupons')
-      .select('code')
-      .eq('user_id', user.id).eq('menu_item_id', it.id).eq('is_redeemed', false)
-      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
-    if (existing?.code) {
-      setClaiming(null)
-      setClaimed({ code: existing.code, item: it.name, pct: it.discount_percent, price: it.price })
-      showToast('You already claimed this — here it is', 'success')
+
+    // Fresh global stock check (local count can be stale → tighter than soldOut()).
+    // The DB trigger is the real guard; this just avoids a doomed round-trip.
+    if (it.max_claims != null) {
+      const held = (await fetchHeldCounts([it.id]))[it.id] ?? 0
+      if (held >= it.max_claims) {
+        setClaiming(null); setClaimCounts(p => ({ ...p, [it.id]: held }))
+        showToast('Sold out — claims maxed', 'error'); return
+      }
+    }
+
+    // Stack freely — every tap mints a fresh coupon. Retry on a (rare) code collision.
+    const expires_at = new Date(Date.now() + 24 * 3600 * 1000).toISOString() // 24h
+    let code = '', err: any = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      code = `CROSSOUL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+      const { error } = await supabase.from('coupons').insert({
+        user_id: user.id, cafe_id: cafe.id, code,
+        menu_item_id: it.id, discount_percent: it.discount_percent, item_name: it.name, expires_at,
+      })
+      if (!error) { err = null; break }
+      err = error
+      if (error.code !== '23505') break  // not a unique-code collision → stop retrying
+    }
+    setClaiming(null)
+    if (err) {
+      // Migration 039's cap trigger rejects over-cap inserts with check_violation.
+      const isSoldOut = err.code === '23514' || /sold_out/i.test(err.message ?? '')
+      if (isSoldOut) {
+        setClaimCounts(p => ({ ...p, [it.id]: it.max_claims ?? (p[it.id] ?? 0) }))
+        showToast('Sold out — claims maxed', 'error')
+      } else {
+        showToast('Could not claim — try again', 'error')
+      }
       return
     }
-    const code = `CROSSOUL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
-    const expires_at = new Date(Date.now() + 24 * 3600 * 1000).toISOString() // (b) 24h expiry
-    const { error } = await supabase.from('coupons').insert({
-      user_id: user.id, cafe_id: cafe.id, code,
-      menu_item_id: it.id, discount_percent: it.discount_percent, item_name: it.name, expires_at,
-    })
-    setClaiming(null)
-    if (error) { showToast('Could not claim — try again', 'error'); return }
+    setClaimCounts(p => ({ ...p, [it.id]: (p[it.id] ?? 0) + 1 }))  // reflect cap live
     setClaimed({ code, item: it.name, pct: it.discount_percent, price: it.price })
   }
 
@@ -181,7 +236,7 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
           </div>
         ) : (
           <>
-            <img src={photos[photoIdx]} alt={cafe.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <img src={photos[photoIdx]} alt={cafe.name} decoding="async" fetchPriority="high" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             {photos.length > 1 && (
               <>
                 <button
@@ -324,19 +379,24 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
               <p style={{ fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-3)', margin: '0 0 0.5rem 0.25rem' }}>{section}</p>
               <div style={{ background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-xl)', overflow: 'hidden' }}>
                 {rows.map((it, i) => {
-                  const deal = it.discount_percent > 0 && it.price != null
+                  const deal = dealLive(it) && it.price != null
+                  const out = soldOut(it)
+                  const left = remaining(it)
                   return (
-                    <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.8rem 0.9rem', borderTop: i ? '1px solid var(--sep-2)' : 'none', background: deal ? 'rgba(34,197,94,0.05)' : 'transparent' }}>
+                    <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.8rem 0.9rem', borderTop: i ? '1px solid var(--sep-2)' : 'none', background: deal && !out ? 'rgba(34,197,94,0.05)' : 'transparent' }}>
+                      {it.image_url && <img src={it.image_url} alt="" loading="lazy" decoding="async" style={{ width: 64, height: 64, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }} />}
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-1)' }}>{it.name}</span>
-                          {deal && <span style={{ fontSize: '0.6rem', fontWeight: 800, color: '#fff', background: '#16a34a', padding: '2px 6px', borderRadius: 5 }}>{it.discount_percent}% OFF</span>}
+                          {deal && !out && <span style={{ fontSize: '0.6rem', fontWeight: 800, color: '#fff', background: '#16a34a', padding: '2px 6px', borderRadius: 5 }}>{it.discount_percent}% OFF</span>}
+                          {deal && out && <span style={{ fontSize: '0.6rem', fontWeight: 800, color: 'var(--text-3)', background: 'var(--bg-3)', padding: '2px 6px', borderRadius: 5 }}>SOLD OUT</span>}
+                          {deal && !out && left != null && left <= 10 && <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#16a34a' }}>{left} left</span>}
                         </div>
                         {it.description && <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', marginTop: 2 }}>{it.description}</div>}
                       </div>
                       {it.price != null && (
                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          {deal ? (
+                          {deal && !out ? (
                             <>
                               <div style={{ fontWeight: 800, color: '#16a34a', fontSize: '0.95rem' }}>₹{Math.round(Number(it.price) * (1 - it.discount_percent / 100))}</div>
                               <div style={{ fontSize: '0.72rem', color: 'var(--text-4)', textDecoration: 'line-through' }}>₹{Number(it.price).toFixed(0)}</div>
@@ -344,9 +404,9 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
                           ) : <div style={{ fontWeight: 800, color: 'var(--text-1)', fontSize: '0.92rem' }}>₹{Number(it.price).toFixed(0)}</div>}
                         </div>
                       )}
-                      {deal && (
-                        <button onClick={() => claimDeal(it)} disabled={claiming === it.id}
-                          style={{ flexShrink: 0, minHeight: 36, padding: '0 0.8rem', borderRadius: 'var(--r-lg)', border: 'none', background: 'var(--text-1)', color: 'var(--bg-1)', fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', opacity: claiming === it.id ? 0.6 : 1 }}>
+                      {deal && !out && (
+                        <button onClick={() => claimDeal(it)} disabled={claiming === it.id} title="Claim this discount — show at billing"
+                          style={{ flexShrink: 0, minHeight: 36, padding: '0 0.85rem', borderRadius: 'var(--r-lg)', border: 'none', background: 'var(--text-1)', color: 'var(--bg-1)', fontFamily: 'var(--font)', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', opacity: claiming === it.id ? 0.6 : 1 }}>
                           {claiming === it.id ? '…' : 'Claim'}
                         </button>
                       )}
@@ -432,7 +492,7 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
             ? <p style={{ gridColumn: '1/-1', textAlign: 'center', color: 'var(--text-3)', padding: '2rem 0' }}>No photos yet.</p>
             : photos.map((url, i) => (
               <button key={i} onClick={() => { setPhotoIdx(i); setTab('about'); window.scrollTo({ top: 0, behavior: 'smooth' }) }} style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', aspectRatio: '1 / 1', borderRadius: 10, overflow: 'hidden' }}>
-                <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                <img src={url} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
               </button>
             ))}
         </div>
@@ -493,6 +553,7 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
           </div>
         </div>
       )}
+
     </motion.div>
   )
 }

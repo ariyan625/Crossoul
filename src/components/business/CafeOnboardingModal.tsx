@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { motion } from 'framer-motion'
 import { X, ArrowRight, ImagePlus } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { compressImage } from '../../lib/imageCompression'
 
 interface CafeOnboardingModalProps {
   onClose: () => void
@@ -40,9 +41,10 @@ const CafeOnboardingModal: React.FC<CafeOnboardingModalProps> = ({ onClose, onSu
 
   const handleFileUpload = async (file: File) => {
     if (!user) return null
-    const fileExt = file.name.split('.').pop()
+    const small = await compressImage(file).catch(() => file)
+    const fileExt = (small.name || file.name).split('.').pop()
     const fileName = `${user.id}-${Math.random()}.${fileExt}`
-    const { data, error } = await supabase.storage.from('cafe-media').upload(fileName, file)
+    const { data, error } = await supabase.storage.from('cafe-media').upload(fileName, small)
     if (error) {
       console.warn("Storage upload failed, fallback to placeholder", error)
       return `https://source.unsplash.com/random/800x600/?cafe,${fileExt}` // Mock fallback if bucket doesn't exist

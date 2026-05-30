@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 import { useToast } from '../shared/Toast'
+import DealsNearby from './DealsNearby'
 import CafeMap from '../cafes/CafeMap'
 import CafeDetail from '../cafes/CafeDetail'
 
@@ -49,10 +50,6 @@ function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: num
   const lat2 = b.lat * Math.PI / 180
   const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2)
   return 2 * R * Math.asin(Math.sqrt(h))
-}
-
-function walkMinutes(km: number): number {
-  return Math.max(1, Math.round((km / 4.5) * 60))
 }
 
 function formatDistance(km: number): string {
@@ -400,6 +397,7 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
         <EmptyState hasAnyCafes={cafes.length > 0} onClear={() => { setQuery(''); setChips({ open: false, near: false, discount: false, live: false }) }} />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.875rem' }}>
+          <DealsNearby userCoords={userCoords} onOpen={(cafe) => setDetailCafe(cafe)} />
           {list.map((c, i) => (
             <CafeCard
               key={c.id}
@@ -533,7 +531,7 @@ const CafeCard: React.FC<{
       {/* Hero — tap opens detail (photo-forward; real cafe photos need room) */}
       <div onClick={onOpen} style={{ position: 'relative', height: retro ? 200 : 168, background: 'var(--bg-3)', cursor: 'pointer' }}>
         {hero
-          ? <img src={hero} alt={cafe.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          ? <img src={hero} alt={cafe.name} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Coffee size={36} strokeWidth={1} color="var(--text-4)" /></div>}
 
         {/* Retro: photo-forward — gradient scrim + name overlaid on the photo */}
@@ -559,12 +557,6 @@ const CafeCard: React.FC<{
               fontFamily: '"Archivo Black", Impact, sans-serif', textTransform: 'uppercase',
               letterSpacing: '-0.01em', textShadow: '0 2px 10px rgba(0,0,0,0.5)',
             }}>{cafe.name}</h3>
-            {(cafe.location || distKm != null) && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 4, color: 'rgba(255,255,255,0.92)', fontSize: '0.74rem', fontWeight: 600, textShadow: '0 1px 6px rgba(0,0,0,0.6)' }}>
-                <MapPin size={11} strokeWidth={2.4} />
-                {distKm != null ? formatDistance(distKm) : cafe.location}
-              </div>
-            )}
           </div>
         )}
 
@@ -644,32 +636,19 @@ const CafeCard: React.FC<{
         </div>
         )}
 
-        {/* Meta line: distance · time · location (hidden in retro — on the photo) */}
-        {!retro && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', fontSize: '0.78rem', color: 'var(--text-3)', marginBottom: '0.6rem' }}>
-          {distKm != null ? (
-            <>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600 }}>
-                <Navigation size={11} strokeWidth={2.2} /> {formatDistance(distKm)}
-              </span>
-              <span style={{ width: 3, height: 3, borderRadius: '50%', background: 'var(--text-4)' }} />
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                <Clock size={11} strokeWidth={2.2} /> {walkMinutes(distKm)} min walk
-              </span>
-            </>
-          ) : cafe.location ? (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 500 }}>
-              <MapPin size={11} strokeWidth={2.2} /> {cafe.location}
-            </span>
-          ) : null}
-          {cafe.rating_count > 0 && (
-            <>
-              <span style={{ width: 3, height: 3, borderRadius: '50%', background: 'var(--text-4)' }} />
-              <span>{cafe.rating_count} {cafe.rating_count === 1 ? 'rating' : 'ratings'}</span>
-            </>
-          )}
-        </div>
-        )}
+        {/* Meta line: distance · area · reviews (shown in both modes) */}
+        {(() => {
+          const parts: string[] = []
+          if (distKm != null) parts.push(formatDistance(distKm))
+          if (cafe.location) parts.push(cafe.location)
+          if (cafe.rating_count > 0) parts.push(`${cafe.rating_count} ${cafe.rating_count === 1 ? 'review' : 'reviews'}`)
+          if (!parts.length) return null
+          return (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.78rem', color: 'var(--text-3)', fontWeight: 600, marginBottom: '0.6rem' }}>
+              <MapPin size={12} strokeWidth={2.2} style={{ flexShrink: 0 }} /> {parts.join(' · ')}
+            </div>
+          )
+        })()}
 
         {/* Vibe tags */}
         {cafe.vibe_tags?.length > 0 && (

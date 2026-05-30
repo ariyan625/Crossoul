@@ -23,12 +23,16 @@ const DigitalCard: React.FC = () => {
 
   const fetchCoupons = async () => {
     setLoading(true)
-    const { data, error } = await supabase
-      .from('coupons')
-      .select(`code, is_redeemed, created_at, expires_at, item_name, discount_percent,
-        cafe:cafes!cafe_id ( name, location, discount_percent )`)
-      .eq('user_id', user?.id)
-      .order('created_at', { ascending: false })
+    // Full shape needs migration 037/038 (item_name, discount_percent, expires_at).
+    // If those columns aren't there yet, the whole select 400s — so fall back to a
+    // base shape that always exists, otherwise we'd silently hide ALL coupons.
+    const FULL = `code, is_redeemed, created_at, expires_at, item_name, discount_percent,
+        cafe:cafes!cafe_id ( name, location, discount_percent )`
+    const BASE = `code, is_redeemed, created_at,
+        cafe:cafes!cafe_id ( name, location, discount_percent )`
+    const q = (cols: string) => supabase.from('coupons').select(cols).eq('user_id', user?.id).order('created_at', { ascending: false })
+    let { data, error } = await q(FULL)
+    if (error) { ({ data, error } = await q(BASE)) }
     if (!error && data) setCoupons(data as any[])
     setLoading(false)
   }
@@ -39,7 +43,8 @@ const DigitalCard: React.FC = () => {
     const active = !c.is_redeemed && !expired
     const pct = (c.discount_percent && c.discount_percent > 0) ? c.discount_percent : (c.cafe?.discount_percent ?? 0)
     const hoursLeft = c.expires_at ? Math.max(0, Math.round((new Date(c.expires_at).getTime() - now) / 3600000)) : null
-    return { c, expired, active, pct, hoursLeft, title: c.item_name || c.cafe?.name || 'Cafe deal', sub: c.item_name ? (c.cafe?.name ?? '') : (c.cafe?.location ?? '') }
+    const isItem = !!c.item_name
+    return { c, expired, active, pct, hoursLeft, isItem, title: c.item_name || c.cafe?.name || 'Cafe deal', sub: isItem ? (c.cafe?.name ?? '') : (c.cafe?.location ?? '') }
   }).sort((a, b) => Number(b.active) - Number(a.active))
 
   if (loading) return (
@@ -56,7 +61,7 @@ const DigitalCard: React.FC = () => {
       </h3>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        {view.map(({ c, expired, active, pct, hoursLeft, title, sub }, index) => (
+        {view.map(({ c, expired, active, pct, hoursLeft, isItem, title, sub }, index) => (
           <motion.div
             key={c.code}
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
@@ -65,9 +70,12 @@ const DigitalCard: React.FC = () => {
           >
             <div style={{ padding: '1.25rem 1.25rem 0.875rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div style={{ minWidth: 0 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.62rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#16a34a', marginBottom: '0.35rem' }}>
-                  <Percent size={11} strokeWidth={2.6} /> {pct}% off
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: '0.35rem' }}>
+                  <span style={{ fontSize: '0.56rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: isItem ? '#16a34a' : 'var(--text-2)', background: isItem ? 'rgba(34,197,94,0.12)' : 'var(--bg-2)', border: `1px solid ${isItem ? 'rgba(34,197,94,0.3)' : 'var(--sep-2)'}`, padding: '2px 6px', borderRadius: 5 }}>{isItem ? 'Item deal' : 'Booking'}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.62rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#16a34a' }}>
+                    <Percent size={10} strokeWidth={2.6} /> {pct}% off{isItem ? '' : ' bill'}
+                  </span>
+                </div>
                 <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-1)', margin: 0 }}>{title}</h4>
                 {sub && <p style={{ fontSize: '0.78rem', color: 'var(--text-3)', margin: '0.15rem 0 0', display: 'inline-flex', alignItems: 'center', gap: 4 }}><MapPin size={11} /> {sub}</p>}
               </div>

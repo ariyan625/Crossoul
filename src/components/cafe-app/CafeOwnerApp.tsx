@@ -59,7 +59,7 @@ const CafeOwnerApp: React.FC<{ onExit: () => void }> = ({ onExit }) => {
         </div>
       ) : (
         <>
-          {tab === 'dashboard' && <Suspense fallback={<div style={{ padding: 60, textAlign: 'center' }}><Loader2 size={20} className="animate-spin" /></div>}><div className="cx-cafe-pad" style={{ paddingBottom: '6rem' }}><BusinessDashboard /></div></Suspense>}
+          {tab === 'dashboard' && <Suspense fallback={<div style={{ padding: 60, textAlign: 'center' }}><Loader2 size={20} className="animate-spin" /></div>}><div className="cx-cafe-pad" style={{ paddingBottom: '6rem' }}><BusinessDashboard compact /></div></Suspense>}
           {tab === 'menu' && <MenuTab cafeId={cafe.id} />}
           {tab === 'reservations' && <ReservationsTab cafeId={cafe.id} />}
           {tab === 'photos' && <PhotosTab cafe={cafe} onChange={patchCafe} />}

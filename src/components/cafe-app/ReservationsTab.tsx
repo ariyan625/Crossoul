@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, X, UserCheck, Clock, Calendar, Users } from 'lucide-react'
+import { X, UserCheck, Clock, Calendar, Users } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useToast } from '../shared/Toast'
 

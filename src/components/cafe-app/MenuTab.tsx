@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Pencil, X, Check, GripVertical, Coffee, Eye, EyeOff } from 'lucide-react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Plus, Trash2, Pencil, X, Check, ChevronUp, ChevronDown, CalendarClock, ImagePlus, Loader2, Coffee, Eye, EyeOff } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../shared/Toast'
+import { compressImage } from '../../lib/imageCompression'
+import { dealLive } from '../../lib/deals'
 
 export interface MenuItem {
   id: string
@@ -11,6 +14,10 @@ export interface MenuItem {
   description: string | null
   price: number | null
   discount_percent: number
+  image_url: string | null
+  max_claims: number | null
+  discount_starts_at: string | null
+  discount_ends_at: string | null
   is_available: boolean
   sort: number
 }
@@ -41,8 +48,20 @@ const MenuTab: React.FC<{ cafeId: string }> = ({ cafeId }) => {
   const sections = useMemo(() => {
     const map = new Map<string, MenuItem[]>()
     for (const it of items) { (map.get(it.section) ?? map.set(it.section, []).get(it.section)!).push(it) }
+    for (const arr of map.values()) arr.sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name))
     return Array.from(map.entries())
   }, [items])
+
+  // Reorder within a section — reindex sort by new position
+  const move = async (it: MenuItem, dir: -1 | 1) => {
+    const sec = items.filter(x => x.section === it.section).sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name))
+    const i = sec.findIndex(x => x.id === it.id); const j = i + dir
+    if (j < 0 || j >= sec.length) return
+    ;[sec[i], sec[j]] = [sec[j], sec[i]]
+    const updates = sec.map((x, k) => ({ id: x.id, sort: k }))
+    setItems(prev => prev.map(x => { const u = updates.find(u => u.id === x.id); return u ? { ...x, sort: u.sort } : x }))
+    await Promise.all(updates.map(u => supabase.from('cafe_menu_items').update({ sort: u.sort }).eq('id', u.id)))
+  }
 
   const toggleAvail = async (it: MenuItem) => {
     setItems(prev => prev.map(x => x.id === it.id ? { ...x, is_available: !x.is_available } : x))
@@ -91,9 +110,19 @@ const MenuTab: React.FC<{ cafeId: string }> = ({ cafeId }) => {
               <div className="cx-card" style={{ borderRadius: 'var(--r-xl)', overflow: 'hidden' }}>
                 {rows.map((it, i) => (
                   <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 0.875rem', borderTop: i ? '1px solid var(--sep-2)' : 'none', opacity: it.is_available ? 1 : 0.5 }}>
-                    <GripVertical size={15} color="var(--text-4)" style={{ flexShrink: 0 }} />
+                    <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+                      <button onClick={() => move(it, -1)} title="Move up" style={{ ...iconBtn, width: 22, height: 18 }}><ChevronUp size={14} /></button>
+                      <button onClick={() => move(it, 1)} title="Move down" style={{ ...iconBtn, width: 22, height: 18 }}><ChevronDown size={14} /></button>
+                    </div>
+                    {it.image_url && <img src={it.image_url} alt="" style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }} />}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-1)' }}>{it.name}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-1)' }}>{it.name}</span>
+                        {it.discount_percent > 0 && (it.discount_starts_at || it.discount_ends_at) && (
+                          <span title="Scheduled deal" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: '0.58rem', fontWeight: 800, color: dealLive(it) ? '#16a34a' : 'var(--text-3)', background: 'var(--bg-3)', padding: '1px 5px', borderRadius: 5 }}><CalendarClock size={10} /> {dealLive(it) ? 'LIVE' : 'SCHED'}</span>
+                        )}
+                        {it.max_claims != null && <span title="Stock cap" style={{ fontSize: '0.58rem', fontWeight: 800, color: 'var(--text-3)' }}>CAP {it.max_claims}</span>}
+                      </div>
                       {it.description && <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.description}</div>}
                     </div>
                     {it.price != null && (
@@ -142,14 +171,38 @@ const ItemEditor: React.FC<{
   cafeId: string; item: MenuItem | null; nextSort: number; sectionsList: string[]
   onClose: () => void; onSaved: (it: MenuItem) => void
 }> = ({ cafeId, item, nextSort, sectionsList, onClose, onSaved }) => {
+  const { user } = useAuth()
   const { showToast } = useToast()
   const [name, setName] = useState(item?.name ?? '')
   const [section, setSection] = useState(item?.section ?? (sectionsList[0] ?? 'Menu'))
   const [price, setPrice] = useState(item?.price != null ? String(item.price) : '')
   const [discount, setDiscount] = useState(item?.discount_percent ? String(item.discount_percent) : '')
   const [desc, setDesc] = useState(item?.description ?? '')
+  const [imageUrl, setImageUrl] = useState(item?.image_url ?? '')
+  const [maxClaims, setMaxClaims] = useState(item?.max_claims != null ? String(item.max_claims) : '')
+  const toLocalInput = (iso: string | null | undefined) => {
+    if (!iso) return ''
+    const d = new Date(iso); const p = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+  }
+  const [startsAt, setStartsAt] = useState(toLocalInput(item?.discount_starts_at))
+  const [endsAt, setEndsAt] = useState(toLocalInput(item?.discount_ends_at))
+  const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
 
+  const onPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]; if (!f || !user) return
+    setUploading(true)
+    const compressed = await compressImage(f).catch(() => f)
+    const fname = `${user.id}-${Date.now()}-${Math.random().toString(36).slice(2)}.${(compressed.name || f.name).split('.').pop() || 'jpg'}`
+    const { error } = await supabase.storage.from('cafe-media').upload(fname, compressed)
+    if (!error) setImageUrl(supabase.storage.from('cafe-media').getPublicUrl(fname).data.publicUrl)
+    else showToast('Photo upload failed', 'error')
+    setUploading(false)
+  }
+
+  const hasDiscount = Number(discount) > 0
   const save = async () => {
     if (!name.trim()) return
     setSaving(true)
@@ -158,6 +211,10 @@ const ItemEditor: React.FC<{
       description: desc.trim() || null,
       price: price.trim() ? Number(price) : null,
       discount_percent: Math.max(0, Math.min(90, Number(discount) || 0)),
+      image_url: imageUrl || null,
+      max_claims: hasDiscount && maxClaims.trim() ? Number(maxClaims) : null,
+      discount_starts_at: hasDiscount && startsAt ? new Date(startsAt).toISOString() : null,
+      discount_ends_at: hasDiscount && endsAt ? new Date(endsAt).toISOString() : null,
     }
     let res
     if (item) res = await supabase.from('cafe_menu_items').update(payload).eq('id', item.id).select('*').single()
@@ -187,6 +244,28 @@ const ItemEditor: React.FC<{
           </p>
         )}
         <textarea placeholder="Description (optional)" value={desc} onChange={e => setDesc(e.target.value.slice(0, 200))} rows={2} style={{ ...fieldStyle, resize: 'none' }} />
+
+        {/* Item photo */}
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhoto} />
+        <button onClick={() => !uploading && fileRef.current?.click()} style={{ ...fieldStyle, display: 'flex', alignItems: 'center', justifyContent: imageUrl ? 'space-between' : 'flex-start', cursor: 'pointer' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--text-2)', fontWeight: 600 }}>
+            {uploading ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />} {imageUrl ? 'Change photo' : 'Add item photo'}
+          </span>
+          {imageUrl && <img src={imageUrl} alt="" style={{ width: 30, height: 30, borderRadius: 6, objectFit: 'cover' }} />}
+        </button>
+
+        {/* Deal options — only when a discount is set */}
+        {hasDiscount && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', padding: '0.75rem', background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)' }}>
+            <span style={{ fontSize: '0.66rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#16a34a' }}>Deal options</span>
+            <input placeholder="Max claims (blank = unlimited)" inputMode="numeric" value={maxClaims} onChange={e => setMaxClaims(e.target.value.replace(/[^0-9]/g, ''))} style={fieldStyle} />
+            <label style={{ fontSize: '0.7rem', color: 'var(--text-3)', fontWeight: 600 }}>Starts (optional)
+              <input type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} style={{ ...fieldStyle, marginTop: 4 }} /></label>
+            <label style={{ fontSize: '0.7rem', color: 'var(--text-3)', fontWeight: 600 }}>Ends (optional)
+              <input type="datetime-local" value={endsAt} onChange={e => setEndsAt(e.target.value)} style={{ ...fieldStyle, marginTop: 4 }} /></label>
+          </div>
+        )}
+
         <button onClick={save} disabled={saving || !name.trim()} style={{ ...primaryBtn, justifyContent: 'center', opacity: (saving || !name.trim()) ? 0.6 : 1 }}>
           <Check size={16} strokeWidth={2.4} /> {saving ? 'Saving…' : 'Save'}
         </button>

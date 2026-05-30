@@ -14,6 +14,7 @@ import ChatStampCard from '../components/memes/ChatStampCard'
 import { useSavedStamps, toSoulStamp, type CommunityStampRow } from '../hooks/useCommunityStamps'
 
 interface ProfileViewProps {
+  userId?: string
   onNavigateToSettings?: () => void
   onNavigate?: (view: string, data?: any) => void
 }
@@ -30,7 +31,7 @@ interface PostRow {
   post_type: string
 }
 
-const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavigate }) => {
+const ProfileView: React.FC<ProfileViewProps> = ({ userId, onNavigateToSettings, onNavigate }) => {
   const { profile, user, refreshProfile } = useAuth()
   const { showToast } = useToast()
 
@@ -48,6 +49,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
   const [tab, setTab] = useState<TabKey>('stamps')
   const [openPost, setOpenPost] = useState<PostRow | null>(null)
   const [showConnections, setShowConnections] = useState(false)
+  const [viewProfile, setViewProfile] = useState<any | null>(null)
+  const [loadingViewProfile, setLoadingViewProfile] = useState(false)
 
   // Live counts
   const [postCount, setPostCount]               = useState<number | null>(null)
@@ -57,28 +60,51 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
   const [ownStamps, setOwnStamps]               = useState<CommunityStampRow[]>([])
 
   const { rows: savedStamps } = useSavedStamps()
+  const targetUserId = userId ?? user?.id ?? null
+  const isOwnProfile = !userId || userId === user?.id
+  const displayProfile = isOwnProfile ? profile : viewProfile
 
-  useEffect(() => { setBioDraft(profile?.bio ?? '') }, [profile?.bio])
+  useEffect(() => { setBioDraft(displayProfile?.bio ?? '') }, [displayProfile?.bio])
+
+  useEffect(() => {
+    if (isOwnProfile || !userId) {
+      setViewProfile(null)
+      return
+    }
+    let cancelled = false
+    setLoadingViewProfile(true)
+    ;(async () => {
+      const { data } = await supabase.from('users').select('*').eq('id', userId).single()
+      if (cancelled) return
+      setViewProfile(data ?? null)
+      setLoadingViewProfile(false)
+    })()
+    return () => { cancelled = true }
+  }, [isOwnProfile, userId])
+
+  useEffect(() => {
+    if (!isOwnProfile && tab === 'cards') setTab('stamps')
+  }, [isOwnProfile, tab])
 
   // ── fetch counts + lists ────────────────────────────────────
   useEffect(() => {
-    if (!user) return
+    if (!targetUserId) return
     let cancelled = false
 
     Promise.all([
-      supabase.from('posts').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+      supabase.from('posts').select('*', { count: 'exact', head: true }).eq('user_id', targetUserId),
       supabase.from('connections')
         .select('*', { count: 'exact', head: true })
-        .or(`requester_id.eq.${user.id},receiver_id.eq.${user.id}`)
+        .or(`requester_id.eq.${targetUserId},receiver_id.eq.${targetUserId}`)
         .eq('status', 'connected'),
       supabase.from('cafe_checkins')
         .select('cafe_id', { count: 'exact', head: true })
-        .eq('user_id', user.id),
+        .eq('user_id', targetUserId),
       supabase.from('posts')
         .select('id, content, media_url, media_type, created_at, score, post_type')
-        .eq('user_id', user.id).order('created_at', { ascending: false }).limit(12),
+        .eq('user_id', targetUserId).order('created_at', { ascending: false }).limit(12),
       supabase.from('community_stamps')
-        .select('*').eq('creator_id', user.id)
+        .select('*').eq('creator_id', targetUserId)
         .order('created_at', { ascending: false }),
     ]).then(([pc, cc, vc, pr, os]) => {
       if (cancelled) return
@@ -89,14 +115,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
       setOwnStamps((os.data as CommunityStampRow[]) ?? [])
     })
     return () => { cancelled = true }
-  }, [user?.id])
+  }, [targetUserId])
 
   // Profile completion (slim bar)
-  const completionFields = [!!profile?.avatar_url, !!profile?.bio, !!profile?.full_name, !!profile?.alias_name, !!profile?.cover_url]
+  const completionFields = [!!displayProfile?.avatar_url, !!displayProfile?.bio, !!displayProfile?.full_name, !!displayProfile?.alias_name, !!displayProfile?.cover_url]
   const completion = Math.round(completionFields.filter(Boolean).length / completionFields.length * 100)
 
-  const initials = profile?.username
-    ? profile.username.slice(0, 2).toUpperCase()
+  const initials = displayProfile?.username
+    ? displayProfile.username.slice(0, 2).toUpperCase()
     : user?.email?.[0]?.toUpperCase() ?? '?'
 
   // ── upload helpers ──────────────────────────────────────────
@@ -147,22 +173,28 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
   }
 
   const handleShare = () => {
-    const handle = profile?.username ?? user?.id
+    const handle = displayProfile?.username ?? targetUserId
     const url = `${window.location.origin}/u/${handle}`
-    if (navigator.share) navigator.share({ title: `${profile?.username} on CROSSOUL`, url }).catch(() => {})
+    if (navigator.share) navigator.share({ title: `${displayProfile?.username} on CROSSOUL`, url }).catch(() => {})
     else navigator.clipboard?.writeText(url).then(() => showToast('Profile link copied', 'success')).catch(() => {})
   }
 
-  const avatarSrc = avatarPreview || profile?.avatar_url
-  const coverSrc  = coverPreview  || profile?.cover_url
+  const avatarSrc = (isOwnProfile ? avatarPreview : null) || displayProfile?.avatar_url
+  const coverSrc  = (isOwnProfile ? coverPreview : null) || displayProfile?.cover_url
 
   // Mine tab union of own creations + saved (unique)
   const mineStamps = useMemo(() => {
     const map = new Map<string, CommunityStampRow>()
     ownStamps.forEach(r => map.set(r.id, r))
-    savedStamps.forEach(r => map.set(r.id, r))
+    if (isOwnProfile) savedStamps.forEach(r => map.set(r.id, r))
     return Array.from(map.values())
-  }, [ownStamps, savedStamps])
+  }, [isOwnProfile, ownStamps, savedStamps])
+
+  const tabs: TabKey[] = isOwnProfile ? ['stamps', 'posts', 'cards'] : ['stamps', 'posts']
+
+  if (!isOwnProfile && loadingViewProfile) {
+    return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><div className="loading-spinner" /></div>
+  }
 
   return (
     <motion.div
@@ -179,14 +211,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
         {/* Cover */}
         <button
           className="cx-hero-cover"
-          onClick={() => !uploadingCover && coverInputRef.current?.click()}
-          aria-label="Change cover photo"
+          onClick={() => isOwnProfile && !uploadingCover && coverInputRef.current?.click()}
+          aria-label={isOwnProfile ? 'Change cover photo' : 'Profile cover photo'}
           style={{
             position: 'relative', width: '100%', height: 220,
             background: coverSrc
               ? `url(${coverSrc}) center/cover no-repeat`
               : 'var(--bg-3)',
-            border: 'none', padding: 0, cursor: 'pointer', display: 'block',
+            border: 'none', padding: 0, cursor: isOwnProfile ? 'pointer' : 'default', display: 'block',
             borderRadius: 'var(--r-xl)', overflow: 'hidden',
             boxShadow: 'var(--shadow-sm)',
           }}
@@ -198,32 +230,33 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
           )}
           {/* Bottom darken for text overlay */}
           <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 60%, rgba(0,0,0,0.4) 100%)' }} />
-          {/* Edit cover pill */}
-          <div style={{
-            position: 'absolute', top: 12, right: 12,
-            background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
-            color: '#fff', borderRadius: 999, padding: '6px 12px',
-            display: 'flex', alignItems: 'center', gap: 5,
-            fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em',
-            border: '1px solid rgba(255,255,255,0.18)',
-          }}>
-            {uploadingCover
-              ? <div className="loading-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} />
-              : <Camera size={12} strokeWidth={2.2} />} Cover
-          </div>
+          {isOwnProfile && (
+            <div style={{
+              position: 'absolute', top: 12, right: 12,
+              background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
+              color: '#fff', borderRadius: 999, padding: '6px 12px',
+              display: 'flex', alignItems: 'center', gap: 5,
+              fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em',
+              border: '1px solid rgba(255,255,255,0.18)',
+            }}>
+              {uploadingCover
+                ? <div className="loading-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} />
+                : <Camera size={12} strokeWidth={2.2} />} Cover
+            </div>
+          )}
         </button>
 
         {/* Avatar — its own absolute layer, sits ABOVE cover */}
         <button
           className="cx-avatar"
-          onClick={(e) => { e.stopPropagation(); if (!uploadingAvatar) avatarInputRef.current?.click() }}
-          aria-label="Change profile photo"
+          onClick={(e) => { e.stopPropagation(); if (isOwnProfile && !uploadingAvatar) avatarInputRef.current?.click() }}
+          aria-label={isOwnProfile ? 'Change profile photo' : 'Profile photo'}
           style={{
             position: 'absolute', left: 18, bottom: -56, zIndex: 5,
             width: 112, height: 112, borderRadius: '50%',
             padding: 0, border: '5px solid var(--bg)',
             background: avatarSrc ? '#000' : 'var(--text-1)',
-            cursor: 'pointer', overflow: 'hidden',
+            cursor: isOwnProfile ? 'pointer' : 'default', overflow: 'hidden',
             boxShadow: '0 12px 32px rgba(0,0,0,0.28), 0 4px 12px rgba(0,0,0,0.18)',
             transform: 'translateZ(0)',
           }}
@@ -231,22 +264,24 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
           {avatarSrc
             ? <img src={avatarSrc} alt="avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setAvatarPreview('')} />
             : <span style={{ color: 'var(--bg-1)', fontSize: '2rem', fontWeight: 800 }}>{initials}</span>}
-          <div style={{
-            position: 'absolute', bottom: 4, right: 4,
-            width: 28, height: 28, borderRadius: '50%',
-            background: 'var(--text-1)', color: 'var(--bg-1)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            border: '3px solid var(--bg)',
-          }}>
-            {uploadingAvatar ? <div className="loading-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} /> : <Camera size={12} strokeWidth={2.4} />}
-          </div>
+          {isOwnProfile && (
+            <div style={{
+              position: 'absolute', bottom: 4, right: 4,
+              width: 28, height: 28, borderRadius: '50%',
+              background: 'var(--text-1)', color: 'var(--bg-1)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              border: '3px solid var(--bg)',
+            }}>
+              {uploadingAvatar ? <div className="loading-spinner" style={{ width: 12, height: 12, borderWidth: 2 }} /> : <Camera size={12} strokeWidth={2.4} />}
+            </div>
+          )}
         </button>
 
         {/* Action row — separate absolute layer above cover */}
         <div style={{ position: 'absolute', right: 18, bottom: 14, zIndex: 5, display: 'flex', gap: 8 }}>
           <IconPill onClick={handleShare} ariaLabel="Share profile"><Share2 size={15} strokeWidth={2.2} /></IconPill>
-          <IconPill onClick={() => setShowStatusPicker(true)} ariaLabel="Set vibe"><Zap size={15} strokeWidth={2.2} /></IconPill>
-          {onNavigateToSettings && (
+          {isOwnProfile && <IconPill onClick={() => setShowStatusPicker(true)} ariaLabel="Set vibe"><Zap size={15} strokeWidth={2.2} /></IconPill>}
+          {isOwnProfile && onNavigateToSettings && (
             <IconPill onClick={onNavigateToSettings} ariaLabel="Settings"><Settings size={15} strokeWidth={2.2} /></IconPill>
           )}
         </div>
@@ -257,46 +292,46 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
         <h1 className="cx-name" style={{
           margin: 0, fontSize: '1.6rem', fontWeight: 900,
           color: 'var(--text-1)', letterSpacing: '-0.02em', lineHeight: 1.15,
-        }}>{profile?.full_name || profile?.username || 'Anonymous'}</h1>
+        }}>{displayProfile?.full_name || displayProfile?.username || 'Anonymous'}</h1>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
-          {profile?.username && (
-            <span style={{ fontSize: '0.88rem', color: 'var(--text-3)', fontWeight: 600 }}>@{profile.username}</span>
+          {displayProfile?.username && (
+            <span style={{ fontSize: '0.88rem', color: 'var(--text-3)', fontWeight: 600 }}>@{displayProfile.username}</span>
           )}
-          {profile?.alias_name && (
+          {displayProfile?.alias_name && (
             <span className="cx-chip" style={{ fontSize: '0.78rem', color: 'var(--text-2)', background: 'var(--bg-3)', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>
-              ~{profile.alias_name}
+              ~{displayProfile.alias_name}
             </span>
           )}
-          {profile?.role && profile.role !== 'student' && (
+          {displayProfile?.role && displayProfile.role !== 'student' && (
             <span className="cx-chip" style={{ fontSize: '0.7rem', color: 'var(--bg-1)', background: 'var(--text-1)', padding: '2px 8px', borderRadius: 999, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-              {profile.role}
+              {displayProfile.role}
             </span>
           )}
         </div>
 
         {/* Status pill */}
-        {(profile?.status || profile?.status_emoji) && (
+        {(displayProfile?.status || displayProfile?.status_emoji) && (
           <button
             className="cx-chip"
-            onClick={() => setShowStatusPicker(true)}
+            onClick={() => isOwnProfile && setShowStatusPicker(true)}
             style={{
               marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6,
               padding: '5px 12px', borderRadius: 999,
               border: '1px solid var(--sep-2)', background: 'var(--bg-2)',
-              color: 'var(--text-1)', cursor: 'pointer', fontFamily: 'var(--font)',
+              color: 'var(--text-1)', cursor: isOwnProfile ? 'pointer' : 'default', fontFamily: 'var(--font)',
               fontSize: '0.82rem', fontWeight: 600,
             }}
           >
-            {profile.status_emoji && <span>{profile.status_emoji}</span>}
-            {profile.status && <span>{profile.status}</span>}
+            {displayProfile.status_emoji && <span>{displayProfile.status_emoji}</span>}
+            {displayProfile.status && <span>{displayProfile.status}</span>}
           </button>
         )}
 
         {/* Bio */}
         <div style={{ marginTop: 14 }}>
           <AnimatePresence mode="wait">
-            {editingBio ? (
+            {isOwnProfile && editingBio ? (
               <motion.div key="ed" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                 <textarea
                   value={bioDraft}
@@ -313,17 +348,17 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-3)' }}>{bioDraft.length}/160</span>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button onClick={() => { setEditingBio(false); setBioDraft(profile?.bio ?? '') }} style={ghostBtn}><X size={13} /> Cancel</button>
+                    <button onClick={() => { setEditingBio(false); setBioDraft(displayProfile?.bio ?? '') }} style={ghostBtn}><X size={13} /> Cancel</button>
                     <button onClick={saveBio} disabled={savingBio} style={primaryBtn(savingBio)}><Check size={13} /> Save</button>
                   </div>
                 </div>
               </motion.div>
-            ) : profile?.bio ? (
+            ) : displayProfile?.bio ? (
               <motion.p key="vw" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                onClick={() => setEditingBio(true)} title="Tap to edit"
-                style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-2)', lineHeight: 1.55, cursor: 'text' }}
-              >{profile.bio}</motion.p>
-            ) : (
+                onClick={() => isOwnProfile && setEditingBio(true)} title={isOwnProfile ? 'Tap to edit' : undefined}
+                style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-2)', lineHeight: 1.55, cursor: isOwnProfile ? 'text' : 'default' }}
+              >{displayProfile.bio}</motion.p>
+            ) : isOwnProfile ? (
               <motion.button key="add" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                 onClick={() => setEditingBio(true)}
                 style={{
@@ -332,21 +367,25 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
                   cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600,
                 }}
               ><Edit3 size={13} strokeWidth={2.2} /> Add a bio</motion.button>
+            ) : (
+              <motion.p key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-3)', lineHeight: 1.55 }}
+              >No bio yet.</motion.p>
             )}
           </AnimatePresence>
         </div>
 
         {/* Website */}
-        {profile?.website && (
-          <a href={profile.website} target="_blank" rel="noopener noreferrer"
+        {displayProfile?.website && (
+          <a href={displayProfile.website} target="_blank" rel="noopener noreferrer"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 10, color: 'var(--chat-out, #2563EB)', fontSize: '0.85rem', textDecoration: 'none', fontWeight: 600 }}
           >
-            <Globe size={13} strokeWidth={2.2} />{profile.website.replace(/^https?:\/\//, '')}
+            <Globe size={13} strokeWidth={2.2} />{displayProfile.website.replace(/^https?:\/\//, '')}
           </a>
         )}
 
         {/* Completion bar (only if < 100) */}
-        {completion < 100 && (
+        {isOwnProfile && completion < 100 && (
           <div style={{ marginTop: 16, background: 'var(--bg-2)', border: '1px solid var(--sep-2)', borderRadius: 'var(--r-lg)', padding: '10px 12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
               <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-2)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>Profile · {completion}%</span>
@@ -373,7 +412,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
 
         {/* ── TABS ── */}
         <div className="cx-tabs" style={{ marginTop: 22, display: 'flex', gap: 4, background: 'var(--bg-2)', padding: 3, borderRadius: 999, border: '1px solid var(--sep-2)' }}>
-          {(['stamps','posts','cards'] as const).map(t => (
+          {tabs.map(t => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -448,26 +487,27 @@ const ProfileView: React.FC<ProfileViewProps> = ({ onNavigateToSettings, onNavig
       </div>
 
       <AnimatePresence>
-        {showStatusPicker && (
+        {isOwnProfile && showStatusPicker && (
           <StatusPicker
             onClose={() => setShowStatusPicker(false)}
-            currentStatus={profile?.status}
-            currentEmoji={profile?.status_emoji}
+            currentStatus={displayProfile?.status}
+            currentEmoji={displayProfile?.status_emoji}
           />
         )}
         {openPost && (
           <PostDetailModal post={openPost} onClose={() => setOpenPost(null)}
-            authorName={profile?.full_name || profile?.username || 'You'}
+            authorName={displayProfile?.full_name || displayProfile?.username || (isOwnProfile ? 'You' : 'Anonymous')}
             authorAvatar={avatarSrc}
             onOpenInFeed={() => { setOpenPost(null); onNavigate?.('global', { focusPostId: openPost.id }) }}
           />
         )}
-        {showConnections && user && (
+        {showConnections && targetUserId && (
           <ConnectionsModal
-            userId={user.id}
+            userId={targetUserId}
             onClose={() => setShowConnections(false)}
             onOpenChat={async (otherId) => {
               setShowConnections(false)
+              if (!user) { onNavigate?.('chats'); return }
               const { data } = await supabase
                 .from('conversation_members')
                 .select('conversation_id')

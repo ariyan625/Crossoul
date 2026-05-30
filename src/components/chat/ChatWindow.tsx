@@ -308,7 +308,7 @@ function needsSep(curr: Message, prev: Message | undefined) {
   return new Date(curr.created_at).toDateString() !== new Date(prev.created_at).toDateString()
 }
 
-const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBack?: () => void }> = ({ conversationId, onBack }) => {
+const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBack?: () => void; onViewProfile?: (userId: string) => void }> = ({ conversationId, onBack, onViewProfile }) => {
   const { user, profile } = useAuth()
   const { showToast } = useToast()
   const [messages, setMessages] = useState<Message[]>(() => getCached<Message[]>(CACHE_KEY(conversationId)) ?? [])
@@ -377,6 +377,8 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
   const isFirstLoad = useRef(true)
   const swipeTouchStart = useRef<{ id: string; x: number; y: number } | null>(null)
   const didSwipe = useRef(false)
+  const lastTouchBubbleTap = useRef(0)
+  const emojiTapStreak = useRef<{ messageId: string; content: string; count: number; at: number } | null>(null)
 
   const GIF_TAB = EMOJI_TABS.length + 1
   const STAMP_TAB = EMOJI_TABS.length + 2
@@ -541,7 +543,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
         if (payload?.senderId === user?.id) return
         if (typeof payload?.emoji === 'string') {
           const origin = typeof payload?.messageId === 'string' ? getMessageOrigin(payload.messageId) : undefined
-          triggerEffect(payload.emoji, { origin })
+          triggerEffect(payload.emoji, { origin, intensity: payload?.intensity === 'mega' ? 'mega' : 'normal' })
         }
       })
       .subscribe()
@@ -845,10 +847,10 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
   const handleBubbleTap = (messageId: string, content?: string | null) => {
     const now = Date.now()
-    if (now - lastTap.current < 300) {
+    if (content && isEmojiOnly(content)) {
+      handleEmojiBubbleTap(messageId, content, now)
+    } else if (now - lastTap.current < 300) {
       handleReact(messageId, applyTone('❤️', skinTone))
-    } else if (content && isEmojiOnly(content)) {
-      replayEmojiEffect(messageId, content)
     } else if (chatPrefs.timestampMode === 'tap') {
       setVisibleTimestamps(prev => {
         const next = new Set(prev)
@@ -927,7 +929,11 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
       rememberEmoji(content)
       setRecentEmojis(getRecentEmojis())
       const emoji = getFirstEmoji(content)
-      if (emoji) triggerEffect(emoji, { origin: { x: 72, y: 86 } })
+      if (emoji) {
+        window.setTimeout(() => {
+          triggerEffect(content, { origin: getMessageOrigin(tempId) ?? { x: 50, y: 82 } })
+        }, 60)
+      }
     }
 
 
@@ -1132,13 +1138,27 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
     }
   }
 
-  const replayEmojiEffect = (messageId: string, content: string) => {
+  const handleEmojiBubbleTap = (messageId: string, content: string, now = Date.now()) => {
+    const previous = emojiTapStreak.current
+    const count = previous?.messageId === messageId && previous.content === content && now - previous.at < 850
+      ? previous.count + 1
+      : 1
+    const intensity = count >= 3 ? 'mega' : 'normal'
+
+    emojiTapStreak.current = intensity === 'mega'
+      ? null
+      : { messageId, content, count, at: now }
+
+    replayEmojiEffect(messageId, content, intensity)
+  }
+
+  const replayEmojiEffect = (messageId: string, content: string, intensity: 'normal' | 'mega' = 'normal') => {
     const origin = getMessageOrigin(messageId)
-    triggerEffect(content, { origin })
+    triggerEffect(content, { origin, intensity })
     emojiEffectChannel.current?.send({
       type: 'broadcast',
       event: 'emoji_effect',
-      payload: { emoji: content, messageId, senderId: user?.id, sentAt: Date.now() },
+      payload: { emoji: content, messageId, senderId: user?.id, intensity, sentAt: Date.now() },
     })
   }
 
@@ -1164,6 +1184,10 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
 
   const openContactProfile = async () => {
     if (!contactUserId) return
+    if (onViewProfile) {
+      onViewProfile(contactUserId)
+      return
+    }
     setShowContactProfile(true)
     if (!contactProfile) {
       const { data } = await supabase.from('users').select('*').eq('id', contactUserId).single()
@@ -1882,6 +1906,7 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 }}>
                 <motion.div
                   {...messagePop}
+                  className={msgIsEmojiOnly && !msg.media_url ? 'emoji-message-bubble' : undefined}
                   ref={(node) => {
                     if (node) messageNodeRefs.current[msg.id] = node
                     else delete messageNodeRefs.current[msg.id]
@@ -1889,6 +1914,12 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                   onMouseDown={() => handlePressStart(msg.id)}
                   onMouseUp={handlePressEnd}
                   onMouseLeave={handlePressEnd}
+                  onClick={(e) => {
+                    if (Date.now() - lastTouchBubbleTap.current < 450) return
+                    if (selectMode || activePicker === msg.id) return
+                    if (displayContent && isEmojiOnly(displayContent)) e.stopPropagation()
+                    handleBubbleTap(msg.id, displayContent)
+                  }}
                   onTouchStart={(e) => {
                     handlePressStart(msg.id)
                     didSwipe.current = false
@@ -1911,7 +1942,10 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                     if (swipingMsg?.id === msg.id) setSwipingMsg(null)
                     swipeTouchStart.current = null
                     if (wasSwipe) { didSwipe.current = true; setReplyTo(msg) }
-                    else handleBubbleTap(msg.id, displayContent)
+                    else {
+                      lastTouchBubbleTap.current = Date.now()
+                      handleBubbleTap(msg.id, displayContent)
+                    }
                   }}
                   onTouchCancel={() => { handlePressEnd(); setSwipingMsg(null); swipeTouchStart.current = null }}
                   style={{
