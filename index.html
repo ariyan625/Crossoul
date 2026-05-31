@@ -7,6 +7,10 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F2F2F7" />
+    <!-- Warm the font connections early so the retro web font is ready before
+         paint (cuts the swap-in relayout that made retro feel unstable). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <title>CROSSOULS</title>
   </head>
   <body>

@@ -206,17 +206,43 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
           ? 'Failed to load posts. Check your connection and try again.'
           : 'You\'re offline. Connect to the internet to see posts.')
       }
-    } else if (data) {
-      const hydrated = await hydratePosts(data as Post[])
-      setPosts(hydrated)
-      setCached(CACHE_KEY, hydrated)
-      const ids = hydrated.map((p: any) => p.id)
+      setLoading(false)
+      return
+    }
+
+    const rows = (data ?? []) as any[]
+    // Secondary counts patch in after — they never block the skeleton.
+    const fireCounts = (list: Post[]) => {
+      const ids = list.map(p => p.id)
       if (user) fetchLikesForPosts(ids)
       fetchCommentCounts(ids)
-      const pollIds = hydrated.filter((p: any) => p.post_type === 'poll').map((p: any) => p.id)
+      const pollIds = list.filter(p => p.post_type === 'poll').map(p => p.id)
       if (pollIds.length) fetchPollData(pollIds)
     }
-    setLoading(false)
+
+    // Migration 040 embeds author + campus straight into posts_safe → the feed is
+    // ONE round-trip, no hydrate hop. Pre-migration the column is absent, so we
+    // fall back to the old two-step hydrate (identical behaviour as before).
+    const embedded = rows.length === 0 || 'author_username' in rows[0]
+    if (embedded) {
+      const mapped: Post[] = rows.map(p => ({
+        ...p,
+        users: p.user_id
+          ? { username: p.author_username ?? 'Unknown', avatar_url: p.author_avatar_url ?? null }
+          : { username: p.alias_name ?? 'Anonymous' },
+        campuses: p.campus_name ? { name: p.campus_name } : undefined,
+      }))
+      setPosts(mapped)
+      setCached(CACHE_KEY, mapped)
+      setLoading(false)
+      fireCounts(mapped)
+    } else {
+      const hydrated = await hydratePosts(rows as Post[])
+      setPosts(hydrated)
+      setCached(CACHE_KEY, hydrated)
+      setLoading(false)
+      fireCounts(hydrated)
+    }
   }
 
   const hydratePosts = async (rows: Post[]): Promise<Post[]> => {

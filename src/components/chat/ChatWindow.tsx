@@ -1647,15 +1647,15 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
                 >
                   <div style={{
                     width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
-                    background: deriveAliasColor(profile.alias_name),
-                    boxShadow: chatPrefs.vibeMode ? `0 0 8px ${deriveAliasColor(profile.alias_name)}80` : 'none',
+                    background: deriveAliasColor(profile?.alias_name ?? ''),
+                    boxShadow: chatPrefs.vibeMode ? `0 0 8px ${deriveAliasColor(profile?.alias_name ?? '')}80` : 'none',
                   }} />
                   <div style={{ flex: 1, textAlign: 'left' }}>
                     <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-1)', fontFamily: 'var(--font)' }}>
                       {chatPrefs.vibeMode ? 'Alias vibe on' : 'Use alias identity'}
                     </p>
                     <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--text-3)', fontFamily: 'var(--font)' }}>
-                      {profile.alias_name}
+                      {profile?.alias_name}
                     </p>
                   </div>
                   <div style={{

@@ -50,18 +50,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
       setSession(session)
       setUser(session?.user ?? null)
+      // Render the app the instant we know who's logged in. The profile fetch is
+      // a second round-trip — loading it in the background (instead of blocking
+      // here) shaves a full network hop off every cold start. Consumers treat
+      // `profile` as nullable and fill in when it lands.
+      setLoading(false)
       if (session?.user) {
         fetchProfile(session.user.id)
         // Session restore = returning user. Register silently (no permission prompt if already granted).
         registerPushNotifications(session.user.id).catch(() => {})
-      } else {
-        setLoading(false)
       }
     })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       setSession(session)
       setUser(session?.user ?? null)
+      setLoading(false)
       if (session?.user) {
         fetchProfile(session.user.id)
         if (event === 'SIGNED_IN') {
@@ -72,7 +76,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         setProfile(null)
-        setLoading(false)
         if (event === 'SIGNED_OUT') {
           unregisterPushToken().catch(() => {})
         }
@@ -94,7 +97,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!error && data) {
       setProfile(data as Profile)
     }
-    setLoading(false)
   }
 
   const refreshProfile = useCallback(async () => {

@@ -1,9 +1,10 @@
-import * as Sentry from '@sentry/react'
-
-export function initSentry() {
+// Sentry is lazy-loaded inside initSentry so the SDK (~100kB) never lands in the
+// first-paint bundle. initSentry is fired after the app paints (see main.tsx).
+export async function initSentry() {
   const dsn = import.meta.env.VITE_SENTRY_DSN
   if (!dsn) return
 
+  const Sentry = await import('@sentry/react')
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE,
@@ -24,5 +25,3 @@ export function initSentry() {
     },
   })
 }
-
-export { Sentry }

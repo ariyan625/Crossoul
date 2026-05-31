@@ -1,7 +1,10 @@
-/* Display font for stamps + headlines (free, ~6kb subset) */
-@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');
+/* Display font for stamps + headlines (free, ~6kb subset).
+   display=optional: the browser uses the font only if it's ready ~immediately,
+   otherwise it stays on the fallback for this load and swaps in on the next
+   (cached) visit. No mid-render font swap = no relayout/jank. */
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=optional');
 /* Retro theme type — Bricolage Grotesque (characterful contemporary-retro grotesque) */
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=optional');
 
 /* ================================================================
    CROSSOULS — Apple System Design Tokens
