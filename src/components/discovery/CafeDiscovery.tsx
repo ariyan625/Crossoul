@@ -126,19 +126,17 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
 
   const fetchCheckins = async (cafeIds: string[]) => {
     if (!cafeIds.length) return
-    const { data } = await supabase
-      .from('cafe_checkins')
-      .select('id, cafe_id, user_id')
-      .in('cafe_id', cafeIds)
-      .is('checked_out_at', null)
-    if (!data) return
+    // Counts via aggregate RPC (no per-user identities leave the server); my own
+    // checkin via own-row read. (migration 041 locks the raw cafe_checkins table.)
+    const [{ data: counts }, mineRes] = await Promise.all([
+      supabase.rpc('cafe_checkin_counts', { p_cafe_ids: cafeIds }),
+      user ? supabase.from('cafe_checkins').select('id, cafe_id').eq('user_id', user.id).is('checked_out_at', null).in('cafe_id', cafeIds)
+           : Promise.resolve({ data: [] as any[] }),
+    ])
     const map: Record<string, { count: number; myCheckinId: string | null }> = {}
     cafeIds.forEach(id => { map[id] = { count: 0, myCheckinId: null } })
-    data.forEach((c: any) => {
-      if (!map[c.cafe_id]) map[c.cafe_id] = { count: 0, myCheckinId: null }
-      map[c.cafe_id].count++
-      if (c.user_id === user?.id) map[c.cafe_id].myCheckinId = c.id
-    })
+    ;(counts as any[] ?? []).forEach(c => { if (map[c.cafe_id]) map[c.cafe_id].count = Number(c.count) })
+    ;(mineRes.data as any[] ?? []).forEach(c => { if (map[c.cafe_id]) map[c.cafe_id].myCheckinId = c.id })
     setCheckins(map)
     subscribeToCheckins(cafeIds)
   }

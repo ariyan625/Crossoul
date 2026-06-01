@@ -88,15 +88,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [])
 
   const fetchProfile = async (userId: string) => {
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', userId)
-      .single()
-
-    if (!error && data) {
-      setProfile(data as Profile)
+    // Own full profile (incl. email/alias_name) comes via a SECURITY DEFINER RPC
+    // so those columns stay column-revoked for every other reader (migration 041).
+    // Falls back to a direct read on DBs where 041 isn't applied yet.
+    const { data, error } = await supabase.rpc('get_my_profile')
+    let row: any = Array.isArray(data) ? data[0] : data
+    if (error || !row) {
+      const res = await supabase.from('users').select('*').eq('id', userId).single()
+      row = res.data
     }
+    if (row) setProfile(row as Profile)
   }
 
   const refreshProfile = useCallback(async () => {

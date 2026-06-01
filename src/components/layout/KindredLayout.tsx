@@ -92,7 +92,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
   }, [user]);
 
   useEffect(() => {
-    supabase.from('users').select('*', { count: 'exact', head: true }).then(({ count }) => {
+    supabase.from('users').select('id', { count: 'exact', head: true }).then(({ count }) => {
       if (count !== null) setMemberCount(count)
     })
   }, []);

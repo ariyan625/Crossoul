@@ -274,14 +274,20 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
       user
         ? supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds).eq('user_id', user.id)
         : Promise.resolve({ data: null, error: null }),
-      // Source of truth: tally counts from poll_votes
-      supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds),
+      // Aggregate tallies via RPC — individual votes stay private (migration 042).
+      supabase.rpc('poll_tallies', { p_post_ids: postIds }),
     ])
 
     const counts: Record<string, number[]> = {}
-    ;(allVotesRes.data ?? []).forEach((v: any) => {
+    let tallies = allVotesRes.data as any[] | null
+    if ((allVotesRes as any).error) {
+      // pre-042 fallback: raw votes (each row = 1 vote)
+      const { data } = await supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds)
+      tallies = (data ?? []).map((v: any) => ({ post_id: v.post_id, option_index: v.option_index, votes: 1 }))
+    }
+    ;(tallies ?? []).forEach((v: any) => {
       if (!counts[v.post_id]) counts[v.post_id] = []
-      counts[v.post_id][v.option_index] = (counts[v.post_id][v.option_index] || 0) + 1
+      counts[v.post_id][v.option_index] = (counts[v.post_id][v.option_index] || 0) + Number(v.votes ?? 1)
     })
 
     if (pollRes.data?.length) {

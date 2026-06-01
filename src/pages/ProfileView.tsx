@@ -74,7 +74,9 @@ const ProfileView: React.FC<ProfileViewProps> = ({ userId, onNavigateToSettings,
     let cancelled = false
     setLoadingViewProfile(true)
     ;(async () => {
-      const { data } = await supabase.from('users').select('*').eq('id', userId).single()
+      const { data } = await supabase.from('users')
+        .select('id, username, avatar_url, cover_url, bio, full_name, website, role, status, status_emoji, status_updated_at, created_at')
+        .eq('id', userId).single()
       if (cancelled) return
       setViewProfile(data ?? null)
       setLoadingViewProfile(false)
@@ -715,7 +717,7 @@ const ConnectionsModal: React.FC<{
 
       const { data: users } = await supabase
         .from('users')
-        .select('id, username, full_name, avatar_url, alias_name')
+        .select('id, username, full_name, avatar_url')
         .in('id', otherIds)
       if (cancelled) return
       setRows((users as ConnRow[]) ?? [])

@@ -99,11 +99,12 @@ const SettingsPage: React.FC<{ onNavigateToBusiness?: () => void; onNavigateToDi
     if (!user) return
     const [postsRes, profileRes] = await Promise.all([
       supabase.from('posts').select('content, created_at, is_anonymous, post_type').eq('user_id', user.id),
-      supabase.from('users').select('username, alias_name, bio, created_at').eq('id', user.id).single(),
+      supabase.rpc('get_my_profile'),   // own full row (incl. alias_name) — column-revoked for others
     ])
+    const profileRow = Array.isArray(profileRes.data) ? profileRes.data[0] : profileRes.data
     const exportData = {
       exported_at: new Date().toISOString(),
-      profile: profileRes.data ?? {},
+      profile: profileRow ?? {},
       posts: postsRes.data ?? [],
     }
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' })

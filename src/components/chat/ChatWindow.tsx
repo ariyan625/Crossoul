@@ -1190,7 +1190,9 @@ const ChatWindow: React.FC<{ conversationId: string; onClose?: () => void; onBac
     }
     setShowContactProfile(true)
     if (!contactProfile) {
-      const { data } = await supabase.from('users').select('*').eq('id', contactUserId).single()
+      const { data } = await supabase.from('users')
+        .select('id, username, avatar_url, cover_url, bio, full_name, website, role, status, status_emoji, status_updated_at, created_at')
+        .eq('id', contactUserId).single()
       if (data) setContactFullProfile(data)
     }
   }

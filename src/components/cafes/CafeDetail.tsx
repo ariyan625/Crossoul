@@ -194,14 +194,16 @@ const CafeDetail: React.FC<CafeDetailProps> = ({ cafe, userCoords, onBack, onRes
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const { data } = await supabase
-        .from('cafe_checkins')
-        .select('id, user_id')
-        .eq('cafe_id', cafe.id)
-        .is('checked_out_at', null)
-      if (cancelled || !data) return
-      setLiveCount(data.length)
-      setMyCheckinId(data.find((c: any) => c.user_id === user?.id)?.id ?? null)
+      // Live count via aggregate RPC (others' identities never leave the server);
+      // my own checkin via own-row read. (migration 041 locks the raw table.)
+      const [{ data: counts }, mineRes] = await Promise.all([
+        supabase.rpc('cafe_checkin_counts', { p_cafe_ids: [cafe.id] }),
+        user ? supabase.from('cafe_checkins').select('id').eq('cafe_id', cafe.id).eq('user_id', user.id).is('checked_out_at', null)
+             : Promise.resolve({ data: [] as any[] }),
+      ])
+      if (cancelled) return
+      setLiveCount(Array.isArray(counts) && counts[0] ? Number(counts[0].count) : 0)
+      setMyCheckinId((mineRes.data as any[])?.[0]?.id ?? null)
     })()
     return () => { cancelled = true }
   }, [cafe.id, user])
