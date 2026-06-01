@@ -248,10 +248,17 @@
 html {
   color-scheme: dark light;
   font-size: 15px;
-  /* Safe area support for notch / Dynamic Island */
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* The authenticated app shell (KindredLayout) sizes itself to the dynamic
+   viewport and scrolls INTERNALLY (in <main>), so it never grows the page —
+   the body stays put, the mobile address bar never collapses, and the layout
+   never shifts mid-scroll. Landing/auth pages (outside the shell) still scroll
+   the body normally. Safe-area insets live on the shell, not <html> (padding on
+   <html> reflows everything when iOS recomputes insets while scrolling). */
+html, body, #root {
+  height: 100%;
+}
 body {
   font-family: var(--font);
   font-size: 1rem;

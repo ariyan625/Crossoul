@@ -125,7 +125,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
     : 'calc(var(--vh, 1vh) * 100 - 52px)';
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg)', color: 'var(--text-1)', flexDirection: 'column' }}>
+    <div style={{ display: 'flex', height: 'calc(var(--vh, 1vh) * 100)', background: 'var(--bg)', color: 'var(--text-1)', flexDirection: 'column', overflow: 'hidden', paddingTop: 'env(safe-area-inset-top)' }}>
       {!isOnline && (
         <div className="offline-banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
           <WifiOff size={14} strokeWidth={2} /> You're offline — changes won't save
@@ -236,7 +236,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
       )}
 
       {/* ── Main ── */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
 
         {/* Header — glassmorphism */}
         <header className="app-shell-header" style={{
@@ -400,7 +400,11 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
             display: 'grid',
             gridTemplateColumns: (isMobile || activeView === 'discovery' || activeView === 'chats' || activeView === 'settings' || activeView === 'business' || activeView === 'circles') ? '1fr' : '1fr 280px',
             gap: '1.25rem',
-            height: activeView === 'chats' ? chatHeight : 'auto',
+            // Mobile (non-chat): this is THE scroll container. Body is locked, so
+            // scrolling here doesn't collapse the address bar → layout never shifts.
+            ...(isMobile && activeView !== 'chats'
+              ? { flex: 1, minHeight: 0, overflowY: 'auto' as const, WebkitOverflowScrolling: 'touch' as const }
+              : { height: activeView === 'chats' ? chatHeight : 'auto' }),
             maxWidth: activeView === 'chats' ? '100%' : 1100,
             margin: '0 auto',
             width: '100%',

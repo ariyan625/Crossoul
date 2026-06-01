@@ -8,6 +8,18 @@ interface Props {
   disabled?: boolean
 }
 
+// The app shell scrolls internally (<main>), not this component — so gate the
+// pull on the nearest scrollable ancestor being at the top, not our own scrollTop.
+function getScrollParent(node: HTMLElement | null): HTMLElement {
+  let el = node?.parentElement ?? null
+  while (el) {
+    const oy = getComputedStyle(el).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) return el
+    el = el.parentElement
+  }
+  return (document.scrollingElement as HTMLElement) || document.documentElement
+}
+
 const PullToRefresh: React.FC<Props> = ({ onRefresh, children, disabled }) => {
   const [pullY, setPullY] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
@@ -17,8 +29,7 @@ const PullToRefresh: React.FC<Props> = ({ onRefresh, children, disabled }) => {
 
   const onTouchStart = (e: React.TouchEvent) => {
     if (disabled || refreshing) return
-    const el = containerRef.current
-    if (!el || el.scrollTop > 2) return
+    if (getScrollParent(containerRef.current).scrollTop > 2) return
     startY.current = e.touches[0].clientY
     pulling.current = true
   }
@@ -53,7 +64,7 @@ const PullToRefresh: React.FC<Props> = ({ onRefresh, children, disabled }) => {
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      style={{ position: 'relative', overflowY: 'auto', height: '100%' }}
+      style={{ position: 'relative' }}
     >
       {/* Pull indicator */}
       {(pullY > 4 || refreshing) && (

@@ -204,7 +204,7 @@ function App() {
   /* ── Landing ── */
   if (!user && !showAuth) {
     return (
-      <div style={{ minHeight: 'calc(var(--vh, 1vh) * 100)', background: 'var(--bg)', color: 'var(--text-1)', overflow: 'hidden' }}>
+      <div style={{ minHeight: 'calc(var(--vh, 1vh) * 100)', background: 'var(--bg)', color: 'var(--text-1)', overflow: 'hidden', paddingTop: 'env(safe-area-inset-top)' }}>
 
         {/* Nav */}
         <nav style={{
