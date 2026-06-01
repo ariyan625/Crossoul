@@ -99,6 +99,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
   const [votingId, setVotingId] = useState<string | null>(null)
   const { ref: scrollRef, save: saveScroll, restore: restoreScroll } = useScrollMemory(`posts:${campusId}`)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pollChanRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
   const isGlobal = !campusId || campusId === 'global'
 
   useEffect(() => {
@@ -110,12 +111,18 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, (payload: any) => {
         if (!confessionsOnly) fetchSinglePost(payload.new.id)
       })
-      // Recompute poll counts when anyone votes / unvotes
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'poll_votes' }, (payload: any) => {
-        const postId = (payload.new as any)?.post_id ?? (payload.old as any)?.post_id
-        if (postId) fetchPollData([postId])
+      .subscribe()
+
+    // poll_votes is now own-row only (RLS lockdown), so postgres_changes won't
+    // deliver OTHER users' votes. Use a broadcast channel instead: a voter
+    // announces, every viewer refetches that poll's tallies. (See handleVote.)
+    const pollChan = supabase
+      .channel('poll-votes-live')
+      .on('broadcast', { event: 'vote' }, ({ payload }: any) => {
+        if (payload?.postId) fetchPollData([payload.postId])
       })
       .subscribe()
+    pollChanRef.current = pollChan
 
     const unsubOptimistic = appEvents.on('post:optimistic', (post: Post) => {
       if (confessionsOnly) return
@@ -134,6 +141,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
 
     return () => {
       supabase.removeChannel(channel)
+      supabase.removeChannel(pollChan)
       unsubOptimistic()
       unsubConfirmed()
       unsubFailed()
@@ -269,7 +277,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
   }
 
   const fetchPollData = async (postIds: string[]) => {
-    const [pollRes, myVotesRes, allVotesRes] = await Promise.all([
+    const [pollRes, myVotesRes, tallyRes] = await Promise.all([
       supabase.from('post_polls').select('*').in('post_id', postIds),
       user
         ? supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds).eq('user_id', user.id)
@@ -279,8 +287,8 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     ])
 
     const counts: Record<string, number[]> = {}
-    let tallies = allVotesRes.data as any[] | null
-    if ((allVotesRes as any).error) {
+    let tallies = tallyRes.data as any[] | null
+    if ((tallyRes as any).error) {
       // pre-042 fallback: raw votes (each row = 1 vote)
       const { data } = await supabase.from('poll_votes').select('post_id, option_index').in('post_id', postIds)
       tallies = (data ?? []).map((v: any) => ({ post_id: v.post_id, option_index: v.option_index, votes: 1 }))
@@ -330,8 +338,9 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
       { post_id: postId, user_id: user.id, option_index: optionIndex },
       { onConflict: 'post_id,user_id' }
     )
-    // Realtime listener will refresh authoritative counts; refetch as fallback
     fetchPollData([postId])
+    // Tell other viewers to refresh this poll's tallies (votes are private now).
+    pollChanRef.current?.send({ type: 'broadcast', event: 'vote', payload: { postId } })
     setVotingId(null)
   }
 

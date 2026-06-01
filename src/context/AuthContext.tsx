@@ -94,7 +94,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { data, error } = await supabase.rpc('get_my_profile')
     let row: any = Array.isArray(data) ? data[0] : data
     if (error || !row) {
-      const res = await supabase.from('users').select('*').eq('id', userId).single()
+      // Fallback selects only column-granted fields (email/alias come from the
+      // RPC) so it works on DBs with or without migration 041 applied.
+      const res = await supabase.from('users')
+        .select('id, username, bio, avatar_url, cover_url, full_name, website, role, status, status_emoji, status_updated_at, created_at, updated_at')
+        .eq('id', userId).single()
       row = res.data
     }
     if (row) setProfile(row as Profile)

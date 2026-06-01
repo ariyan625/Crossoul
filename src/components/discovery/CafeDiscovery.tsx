@@ -143,11 +143,12 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
 
   const subscribeToCheckins = (cafeIds: string[]) => {
     if (channelRef.current) supabase.removeChannel(channelRef.current)
+    // cafe_checkins is now own-row only (RLS lockdown), so postgres_changes won't
+    // deliver OTHER users' check-ins. Broadcast instead: anyone toggling presence
+    // announces, everyone refetches the aggregate counts. (See handleCheckin.)
     const ch = supabase
-      .channel('cafe_checkins_live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'cafe_checkins' }, () => {
-        fetchCheckins(cafeIds)
-      })
+      .channel('cafe-checkins-live')
+      .on('broadcast', { event: 'checkin' }, () => { fetchCheckins(cafeIds) })
       .subscribe()
     channelRef.current = ch
   }
@@ -196,6 +197,8 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
         showToast('Checked in')
       }
     }
+    // Announce presence change so other viewers refresh their live counts.
+    channelRef.current?.send({ type: 'broadcast', event: 'checkin', payload: { cafeId } })
     setCheckingInId(null)
   }
 
