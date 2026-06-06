@@ -146,6 +146,18 @@ async function sendToToken(
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
+  // AUTH GATE: only the backend may send pushes. The legit caller is the DB
+  // trigger (007_push_notifications), which calls with the service-role key.
+  // Without this, anyone with the public anon key could push any message to any
+  // user (phishing/spam). Reject everything that isn't the service-role key.
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const authHeader = req.headers.get('Authorization') || ''
+  if (authHeader !== `Bearer ${serviceKey}`) {
+    return new Response(JSON.stringify({ error: 'unauthorized' }), {
+      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+
   try {
     const { userId, title, body, data = {} } = (await req.json()) as PushRequest
     if (!userId || !title) {
