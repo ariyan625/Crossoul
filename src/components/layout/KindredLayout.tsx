@@ -125,7 +125,7 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
     : 'calc(var(--vh, 1vh) * 100 - 52px)';
 
   return (
-    <div style={{ display: 'flex', height: 'calc(var(--vh, 1vh) * 100)', background: 'var(--bg)', color: 'var(--text-1)', flexDirection: 'column', overflow: 'hidden', paddingTop: 'env(safe-area-inset-top)' }}>
+    <div style={{ display: 'flex', height: 'calc(var(--vh, 1vh) * 100)', background: 'var(--bg)', color: 'var(--text-1)', flexDirection: 'column', overflow: 'hidden' }}>
       {!isOnline && (
         <div className="offline-banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
           <WifiOff size={14} strokeWidth={2} /> You're offline — changes won't save
@@ -241,12 +241,16 @@ const KindredLayout: React.FC<KindredLayoutProps> = ({
         {/* Header — glassmorphism */}
         <header className="app-shell-header" style={{
           height: 52,
+          // Extend the header background up under the status bar / notch so the OS
+          // bar sits on the header's glass, not merging with the content below it.
+          boxSizing: 'content-box',
+          paddingTop: 'env(safe-area-inset-top)',
           background: 'var(--glass-nav)',
           backdropFilter: 'blur(20px) saturate(180%)',
           WebkitBackdropFilter: 'blur(20px) saturate(180%)',
           borderBottom: '1px solid var(--glass-border)',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '0 1.25rem',
+          paddingLeft: '1.25rem', paddingRight: '1.25rem', paddingBottom: 0,
           position: 'sticky', top: 0, zIndex: 90,
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>

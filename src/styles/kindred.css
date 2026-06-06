@@ -230,7 +230,7 @@
 .offline-banner {
   position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
   background: #FF453A; color: #fff;
-  padding: 10px 1rem; text-align: center;
+  padding: calc(10px + env(safe-area-inset-top)) 1rem 10px; text-align: center;
   font-size: 0.82rem; font-weight: 600; letter-spacing: 0.01em;
   animation: fadeUp 0.22s cubic-bezier(0.4,0,0.2,1) both reverse;
 }
