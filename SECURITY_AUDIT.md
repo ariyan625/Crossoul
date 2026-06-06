@@ -31,7 +31,7 @@ Of ~166 techniques reviewed:
 | ✅ **Tested-safe** | ~35 | Actively probed — already safe |
 | 🛡️ **Platform-safe** | ~36 | Handled by Supabase / TLS / cert pinning / config |
 | ⚪ **N/A** | ~63 | No surface in this stack |
-| 🟡 **Partial** | 2 | Rate-limit *bypass* testing, CI *SHA pinning* |
+| 🟡 **Config follow-up** | 1 | Sybil/multi-account signup (Supabase Auth dashboard setting, not code) |
 
 All fixes landed in **migrations 039–047 + the `send-push` edge-function patch +
 dependency cleanup** (npm audit 16 → **0**).
@@ -114,7 +114,7 @@ Legend: 🔴 Fixed · ✅ Tested-safe · 🛡️ Platform/config · ⚪ N/A · �
 - 🔴 **Excessive Data Exposure** — column-REVOKE hides email/alias; views strip identity.
 - ✅ **API Key Theft** — anon key is public by design (RLS-protected); service key absent from the client.
 - 🛡️ **JWT Manipulation / Forgery** — Supabase validates the signature (secret not exposed); tampered/anon call to `send-push` rejected (verified 401).
-- 🟡 **Rate Limit Bypass** — limits exist (018 + 047); not exhaustively *bypass*-tested (Sybil/multi-account, window-boundary burst).
+- ✅ **Rate Limit Bypass** — bypass-tested (`scripts/attack4_ratelimit.mjs`): the per-user post limit fires (10 → blocked); the window is **sliding** (`created_at > now()-1h`) so fixed-boundary double-burst doesn't work. Residual: **Sybil** — public `/auth/v1/signup` created 12 accounts from one IP with no throttle, sidestepping per-user limits. Fix is **config** (see §7.1), not code.
 - ⚪ **GraphQL Abuse** — no GraphQL.
 
 ### Server-Side Attacks
@@ -185,7 +185,7 @@ Legend: 🔴 Fixed · ✅ Tested-safe · 🛡️ Platform/config · ⚪ N/A · �
 ### Supply Chain Attacks
 - 🔴 **Malicious / Compromised npm packages** — `npm audit` 16 vulns (4 high) → **0** (removed 2 unused deps: react-router-dom, firebase).
 - ✅ **Dependency confusion / Typosquatting** — audited; all deps from the public registry, names verified.
-- 🟡 **Build pipeline compromise** — CI hardened (`permissions: contents: read`, `persist-credentials: false`); **action SHAs not yet pinned** (tag-pinned `@v4`).
+- ✅ **Build pipeline compromise** — CI hardened: `permissions: contents: read`, `persist-credentials: false`, and **actions pinned to commit SHAs** (checkout/setup-node/upload-artifact) so a moved tag can't inject code.
 
 ### Database Attacks
 - ✅ **SQLi** — parameterized (see Injection).
@@ -245,18 +245,21 @@ Re-runnable probes (live, self-cleaning, against the real backend):
 - `scripts/attack3.mjs` — storage XSS, business logic, mass assignment, edge fn
 - `scripts/verify_attacks.mjs` — send-push 401 + check-in dedup + coupon self-redeem
 - `scripts/pentest_auth.mjs` — cross-user write isolation
+- `scripts/attack4_ratelimit.mjs` — rate-limit bypass (per-user limit + Sybil signup)
 
 All currently green. Run any with `node scripts/<name>.mjs`.
 
 ## 7. Open / follow-up
 
-1. 🟡 **Rate-limit bypass testing** — limits are in place; not yet attacked with multiple
-   accounts (Sybil) or window-boundary bursts. Per-user limits don't stop a botnet of
-   accounts; the real backstop is signup throttling (Supabase) + the `ip-rate-limit`
-   edge function — confirm it's wired to signup/actions.
-2. 🟡 **CI action SHA pinning** — pin `actions/checkout` etc. to commit SHAs (use
-   `pin-github-action`/Dependabot) so a moved tag can't inject code into CI.
-3. **Apply pending migrations:** `046` + `047` (others are applied/deployed).
-4. **Non-security launch items:** prod web-host CSP headers (mirror `public/_headers`
+1. **Sybil / multi-account hardening (Supabase dashboard, not code).** Bypass-testing
+   confirmed the per-user limits fire, but public `/auth/v1/signup` let one IP create 12
+   accounts unthrottled — which sidesteps any per-user limit. Tighten in **Auth settings**:
+   - **Enable "Confirm email"** so a throwaway account needs a real inbox before it can act.
+   - **Lower the signup rate limit** (Auth → Rate Limits).
+   - **Add CAPTCHA** (hCaptcha / Turnstile) on signup.
+   The in-app `ip-rate-limit` edge function is a *client-side* call a script bypasses; these
+   server-side settings are the real gate.
+2. **Apply pending migrations:** `046` + `047` (others are applied/deployed).
+3. **Non-security launch items:** prod web-host CSP headers (mirror `public/_headers`
    into `vercel.json` if on Vercel), on-device chat smoke test (DM + group), Play Store
    privacy policy + Data Safety form.
