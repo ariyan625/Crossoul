@@ -256,9 +256,6 @@ html {
    never shifts mid-scroll. Landing/auth pages (outside the shell) still scroll
    the body normally. Safe-area insets live on the shell, not <html> (padding on
    <html> reflows everything when iOS recomputes insets while scrolling). */
-html, body, #root {
-  height: 100%;
-}
 body {
   font-family: var(--font);
   font-size: 1rem;
