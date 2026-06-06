@@ -95,6 +95,7 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
   const [checkins, setCheckins] = useState<Record<string, { count: number; myCheckinId: string | null }>>({})
   const [checkingInId, setCheckingInId] = useState<string | null>(null)
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
+  const checkinDebounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   // Discovery state
   const [query, setQuery] = useState('')
@@ -148,12 +149,17 @@ const CafeDiscovery: React.FC<{ campusId?: string | null; onReserve: (cafe: Cafe
     // announces, everyone refetches the aggregate counts. (See handleCheckin.)
     const ch = supabase
       .channel('cafe-checkins-live')
-      .on('broadcast', { event: 'checkin' }, () => { fetchCheckins(cafeIds) })
+      .on('broadcast', { event: 'checkin' }, () => {
+        // Debounce: a flood of (possibly forged) check-in broadcasts coalesces
+        // into one count refetch instead of hammering the RPC.
+        clearTimeout(checkinDebounce.current)
+        checkinDebounce.current = setTimeout(() => fetchCheckins(cafeIds), 800)
+      })
       .subscribe()
     channelRef.current = ch
   }
 
-  useEffect(() => () => { if (channelRef.current) supabase.removeChannel(channelRef.current) }, [])
+  useEffect(() => () => { clearTimeout(checkinDebounce.current); if (channelRef.current) supabase.removeChannel(channelRef.current) }, [])
 
   // ─── geolocation ───────────────────────────────────────────────
   const requestLocation = useCallback(() => {

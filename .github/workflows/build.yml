@@ -6,12 +6,21 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege: this workflow only reads the repo + builds. Deny everything else
+# so a compromised step (or dependency) can't push code, publish, or mint tokens.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
+      # NOTE: actions are tag-pinned (@v4). For stronger supply-chain integrity,
+      # pin to commit SHAs (use `pin-github-action` or Dependabot to manage them).
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # don't leave the git token on the runner
 
       - name: Setup Node
         uses: actions/setup-node@v4

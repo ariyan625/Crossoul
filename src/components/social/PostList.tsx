@@ -100,6 +100,10 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
   const { ref: scrollRef, save: saveScroll, restore: restoreScroll } = useScrollMemory(`posts:${campusId}`)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const pollChanRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
+  // Debounce poll-vote broadcasts so a flood (incl. forged ones) can't trigger a
+  // refetch storm — coalesce into one batched refetch, capped at 30 unique polls.
+  const pendingPollIds = useRef<Set<string>>(new Set())
+  const pollDebounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const isGlobal = !campusId || campusId === 'global'
 
   useEffect(() => {
@@ -119,7 +123,13 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     const pollChan = supabase
       .channel('poll-votes-live')
       .on('broadcast', { event: 'vote' }, ({ payload }: any) => {
-        if (payload?.postId) fetchPollData([payload.postId])
+        if (!payload?.postId) return
+        if (pendingPollIds.current.size < 30) pendingPollIds.current.add(payload.postId)
+        clearTimeout(pollDebounce.current)
+        pollDebounce.current = setTimeout(() => {
+          const ids = [...pendingPollIds.current]; pendingPollIds.current.clear()
+          if (ids.length) fetchPollData(ids)
+        }, 700)
       })
       .subscribe()
     pollChanRef.current = pollChan
@@ -142,6 +152,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     return () => {
       supabase.removeChannel(channel)
       supabase.removeChannel(pollChan)
+      clearTimeout(pollDebounce.current)
       unsubOptimistic()
       unsubConfirmed()
       unsubFailed()
@@ -182,7 +193,7 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
     let query = supabase.from('posts_safe').select('*')
 
     if (circleId) {
-      query = query.eq('circle_id', circleId).order('created_at', { ascending: false })
+      query = query.eq('circle_id', circleId).order('created_at', { ascending: false }).limit(100)
     } else {
       if (!isGlobal) {
         query = query.eq('campus_id', campusId)
@@ -198,9 +209,9 @@ const PostList: React.FC<PostListProps> = ({ campusId, onNavigate, frequency, co
       } else {
         query = query.order('created_at', { ascending: false })
       }
-      if (scope?.limit) {
-        query = query.limit(scope.limit)
-      }
+      // Always cap the feed. Without this the default path fetched EVERY post —
+      // unbounded payload + slow query as the table grows (resource exhaustion).
+      query = query.limit(scope?.limit ?? 100)
     }
 
     const { data, error } = await query
