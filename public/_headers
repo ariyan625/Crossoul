@@ -1,0 +1,11 @@
+# Security headers for static web hosts that read _headers (Netlify, Cloudflare Pages).
+# Harmless inside the Capacitor app build (the WebView ignores it). For Vercel,
+# mirror these in vercel.json -> headers. A full script-src CSP is intentionally
+# omitted here — it needs per-host testing against Supabase/Fonts/QR/image origins.
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(self), microphone=(), payment=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
